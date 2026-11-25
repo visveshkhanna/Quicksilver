@@ -18,15 +18,21 @@ use std::time::{Duration, Instant};
 
 use qs_core::{Column, ConnectionConfig, Engine, Error, Result};
 pub use qs_drivers::{
-    CancellationToken, ColumnInfo, DbObject, ExecuteOptions, ObjectKind, Span, StatementOutcome,
+    CancellationToken, ColumnInfo, DbObject, ExecuteOptions, ForeignKey, ObjectKind, Plan,
+    PlanDetail, PlanNode, Span, StatementOutcome,
 };
 use qs_drivers::{Connection, ResultSink, RowView};
+pub use qs_io::rows::Format as CopyFormat;
 use serde::Serialize;
 
 use crate::store::ResultStore;
+pub use crate::store::{SortDirection, SpillPolicy};
 
 /// The most rows one page may hold, so a single fetch stays small.
 pub const MAX_PAGE_ROWS: u32 = 10_000;
+
+/// The most text one copy may produce; past it the UI suggests exporting.
+pub const MAX_COPY_BYTES: usize = 64 * 1024 * 1024;
 
 /// How often a run reports how many rows have arrived.
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
@@ -168,6 +174,8 @@ pub struct ResultInfo {
     pub rows: u64,
     /// Approximate memory held, in bytes.
     pub bytes: u64,
+    /// Cell text moved to a temporary file, in bytes.
+    pub spilled_bytes: u64,
 }
 
 /// The database a connection made with `config` lands in.
@@ -236,12 +244,21 @@ struct State {
 pub struct Service {
     state: Arc<Mutex<State>>,
     next_id: Arc<AtomicU64>,
+    spill: Arc<SpillPolicy>,
 }
 
 impl Service {
-    /// An empty service.
+    /// An empty service, spilling large results by the default policy.
     pub fn new() -> Self {
         Service::default()
+    }
+
+    /// An empty service that spills large results by `policy`.
+    pub fn with_spill(policy: SpillPolicy) -> Self {
+        Service {
+            spill: Arc::new(policy),
+            ..Service::default()
+        }
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -355,6 +372,11 @@ impl Service {
             .connection
             .execute(script, options, &mut sink, cancel)
             .await;
+        // A failed or cancelled statement's rows are complete too: nothing
+        // more will arrive, so they can be sorted.
+        if let Some((_, store)) = &sink.current {
+            store.finish();
+        }
         let (index, failed) = (sink.index, sink.failed.take());
         match failed.map_or(result, Err) {
             Ok(()) => events(RunEvent::Finished {
@@ -392,12 +414,64 @@ impl Service {
             columns: store.columns().to_vec(),
             rows: store.row_count(),
             bytes: store.bytes(),
+            spilled_bytes: store.spilled_bytes(),
         })
+    }
+
+    /// Sorts what a finished result's pages return by `column`, or restores
+    /// arrival order with `None`.
+    pub fn sort_result(&self, result: ResultId, by: Option<(usize, SortDirection)>) -> Result<()> {
+        self.result(result)?.sort(by)
     }
 
     /// Frees a result.
     pub fn close_result(&self, result: ResultId) {
         self.state().results.remove(&result);
+    }
+
+    /// Displayed rows `offset .. offset + count` of a result, restricted to
+    /// `columns` in that order, as text in `format`. Fails past
+    /// [`MAX_COPY_BYTES`].
+    pub fn copy_rows(
+        &self,
+        result: ResultId,
+        offset: u64,
+        count: u64,
+        columns: &[usize],
+        format: CopyFormat,
+    ) -> Result<String> {
+        let store = self.result(result)?;
+        let fields = columns
+            .iter()
+            .map(|&c| {
+                store
+                    .columns()
+                    .get(c)
+                    .map(|column| qs_io::rows::Field {
+                        name: column.name.clone(),
+                        type_tag: column.type_tag,
+                    })
+                    .ok_or_else(|| Error::config(format!("no column {c}")))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let mut writer = qs_io::rows::RowWriter::new(format, fields, MAX_COPY_BYTES);
+        let mut failed = None;
+        let mut cells: Vec<Option<String>> = Vec::new();
+        store.rows(offset, count, columns, |row| {
+            if failed.is_some() {
+                return;
+            }
+            cells.clear();
+            cells.extend((0..row.len()).map(|i| row.get(i).map(str::to_owned)));
+            let borrowed: Vec<Option<&str>> = cells.iter().map(Option::as_deref).collect();
+            if let Err(err) = writer.row(&borrowed) {
+                failed = Some(err);
+            }
+        })?;
+        match failed {
+            Some(err) => Err(err),
+            None => Ok(writer.finish()),
+        }
     }
 
     /// The databases on the session's server.
@@ -427,6 +501,33 @@ impl Service {
             .columns(schema, table)
             .await
     }
+
+    /// The foreign keys starting or ending in a schema.
+    pub async fn foreign_keys(&self, session: SessionId, schema: &str) -> Result<Vec<ForeignKey>> {
+        self.session(session)?.connection.foreign_keys(schema).await
+    }
+
+    /// How the server would run one statement, without running it. Waits for
+    /// a running script on the session to finish first.
+    pub async fn explain(&self, session: SessionId, statement: &str) -> Result<Plan> {
+        let session = self.session(session)?;
+        let _running = session.running.lock().await;
+        session.connection.explain(statement).await
+    }
+
+    /// The SQL that creates an object.
+    pub async fn ddl(
+        &self,
+        session: SessionId,
+        schema: &str,
+        name: &str,
+        kind: ObjectKind,
+    ) -> Result<String> {
+        self.session(session)?
+            .connection
+            .ddl(schema, name, kind)
+            .await
+    }
 }
 
 /// Stores rows and turns driver callbacks into [`RunEvent`]s.
@@ -449,7 +550,10 @@ impl<F: Fn(RunEvent) + Send + Sync> ResultSink for ServiceSink<'_, F> {
 
     fn columns(&mut self, columns: Vec<Column>) {
         let id = self.service.id();
-        let store = Arc::new(ResultStore::new(columns.clone()));
+        let store = Arc::new(ResultStore::with_policy(
+            columns.clone(),
+            SpillPolicy::clone(&self.service.spill),
+        ));
         self.service.state().results.insert(id, store.clone());
         self.current = Some((id, store));
         self.last_progress = Instant::now();
@@ -481,6 +585,9 @@ impl<F: Fn(RunEvent) + Send + Sync> ResultSink for ServiceSink<'_, F> {
     }
 
     fn statement_finished(&mut self, outcome: StatementOutcome) {
+        if let Some((_, store)) = &self.current {
+            store.finish();
+        }
         (self.events)(RunEvent::StatementFinished {
             index: self.index.unwrap_or_default(),
             result_id: self.current.as_ref().map(|(id, _)| *id),
