@@ -7,26 +7,35 @@ import type { CatalogEntry, Profile, ProfileFields } from '../ipc/store'
 import type { Column, RunEvent } from '../ipc/types'
 
 /** Encodes rows as the Rust side's binary page (see `src/ipc/page.ts`). */
-export function encodePage(offset: number, rows: (string | null)[][], width: number): ArrayBuffer {
+export function encodePage(
+  offset: number,
+  rows: (string | null)[][],
+  width: number,
+  sources: number[] = rows.map((_, i) => offset + i),
+): ArrayBuffer {
   const encoder = new TextEncoder()
-  const cells = rows.flatMap((row) => row.map((c) => (c === null ? null : encoder.encode(c))))
-  const size = 20 + cells.reduce((n, c) => n + 4 + (c?.length ?? 0), 0)
+  const encoded = rows.map((row) => row.map((c) => (c === null ? null : encoder.encode(c))))
+  const size = 20 + encoded.reduce((n, row) => n + 8 + row.reduce((m, c) => m + 4 + (c?.length ?? 0), 0), 0)
   const buffer = new ArrayBuffer(size)
   const view = new DataView(buffer)
   const bytes = new Uint8Array(buffer)
-  bytes.set([0x51, 0x53, 0x50, 0x31])
+  bytes.set([0x51, 0x53, 0x50, 0x32])
   view.setUint32(4, rows.length, true)
   view.setUint32(8, width, true)
   view.setBigUint64(12, BigInt(offset), true)
   let at = 20
-  for (const c of cells) {
-    view.setUint32(at, c === null ? 0xffffffff : c.length, true)
-    at += 4
-    if (c) {
-      bytes.set(c, at)
-      at += c.length
+  encoded.forEach((row, r) => {
+    view.setBigUint64(at, BigInt(sources[r] ?? offset + r), true)
+    at += 8
+    for (const c of row) {
+      view.setUint32(at, c === null ? 0xffffffff : c.length, true)
+      at += 4
+      if (c) {
+        bytes.set(c, at)
+        at += c.length
+      }
     }
-  }
+  })
   return buffer
 }
 
@@ -43,7 +52,7 @@ export const PEOPLE: { columns: Column[]; rows: (string | null)[][] } = {
   ],
 }
 
-type Result = { columns: Column[]; rows: (string | null)[][]; order: number[] }
+type Result = { columns: Column[]; rows: (string | null)[][]; order: number[]; script: string }
 
 export type Call = { cmd: string; args: Record<string, unknown> }
 
@@ -180,6 +189,14 @@ export function fakeBackend({
         const script = args.script as string
         const cap = args.rowCap as number | null
         const runId = nextId++
+        // A read-write connection asks before a schema change.
+        if (/\b(create|drop|alter)\b/i.test(script) && !args.confirmed) {
+          throw {
+            kind: 'confirmationNeeded',
+            message: '1 statement may change the schema; run it anyway?',
+            statements: [script.trim()],
+          }
+        }
         setTimeout(() => {
           send({ event: 'statementStarted', index: 0, span: { start: 0, end: script.length } })
           if (/error/i.test(script)) {
@@ -201,7 +218,7 @@ export function fakeBackend({
           const rows = many
             ? Array.from({ length: cap ?? 250_000 }, (_, i) => [String(i + 1), `row ${i + 1}`])
             : PEOPLE.rows
-          results.set(resultId, { columns: PEOPLE.columns, rows, order: rows.map((_, i) => i) })
+          results.set(resultId, { columns: PEOPLE.columns, rows, order: rows.map((_, i) => i), script })
           send({ event: 'resultStarted', index: 0, resultId, columns: PEOPLE.columns })
           send({
             event: 'statementFinished',
@@ -226,10 +243,9 @@ export function fakeBackend({
         const r = results.get(args.result as number)
         if (!r) throw { kind: 'config', message: 'no result' }
         const offset = args.offset as number
-        const picked = r.order
-          .slice(offset, offset + (args.count as number))
-          .map((i) => r.rows[i] as (string | null)[])
-        return encodePage(offset, picked, r.columns.length)
+        const order = r.order.slice(offset, offset + (args.count as number))
+        const picked = order.map((i) => r.rows[i] as (string | null)[])
+        return encodePage(offset, picked, r.columns.length, order)
       }
       case 'sort_result': {
         const r = results.get(args.result as number)
@@ -257,6 +273,40 @@ export function fakeBackend({
           .map((i) => columns.map((c) => r?.rows[i]?.[c] ?? '').join('\t'))
         if (format.header) lines.unshift(columns.map((c) => r?.columns[c]?.name).join('\t'))
         return `${lines.join('\n')}\n`
+      }
+      case 'edit_target': {
+        const r = results.get(args.result as number)
+        return /computed/i.test(r?.script ?? '')
+          ? {
+              reason: 'a column is computed, not read from a table',
+              schema: null,
+              table: null,
+              byPrimaryKey: false,
+              key: [],
+            }
+          : { reason: null, schema: 'public', table: 'people', byPrimaryKey: true, key: [0] }
+      }
+      case 'preview_edits':
+      case 'apply_edits':
+        return (args.edits as { kind: string; row?: number }[]).map(
+          (e) => `${e.kind.toUpperCase()} row ${e.row ?? 'new'}`,
+        )
+      case 'filter_query': {
+        const filter = (args.filter as string).trim()
+        if (filter.includes(';'))
+          throw {
+            kind: 'query',
+            message: 'That filter cannot be used: exactly one statement is allowed',
+            code: null,
+            position: null,
+            detail: null,
+          }
+        const name = `"${args.schema}"."${args.table}"`
+        return filter === ''
+          ? `SELECT * FROM ${name};\n`
+          : /^order\s+by/i.test(filter)
+            ? `SELECT * FROM ${name} ${filter};\n`
+            : `SELECT * FROM ${name} WHERE ${filter};\n`
       }
       case 'explain':
         return {
