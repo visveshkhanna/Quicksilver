@@ -3,6 +3,8 @@
 
 import { create } from 'zustand'
 import { forgetEditor, selectionIn } from '../features/editor/registry'
+import { forgetGrids } from '../features/grid/memory'
+import { moved, normalPath, parentOf, within } from '../features/navigator/projects'
 import * as ipc from '../ipc/commands'
 import type { CatalogEntry, Notice, Profile, ProfileFields } from '../ipc/store'
 import * as saved from '../ipc/store'
@@ -110,10 +112,36 @@ export type Dialog =
   | { kind: 'goto' }
   | { kind: 'palette' }
   | { kind: 'shortcuts' }
-  | { kind: 'connection'; profileId: string | null; pasteUrl?: boolean }
+  | { kind: 'connection'; profileId: string | null; pasteUrl?: boolean; project?: string | null }
   | { kind: 'confirmRun'; message: string; statements: string[]; run: () => void }
-  | { kind: 'review'; tabId: string; statements: string[]; error: string | null; applying: boolean }
+  | {
+      kind: 'review'
+      tabId: string
+      /** What will be saved: exactly the edits these statements were generated from. */
+      edits: RowEdit[]
+      statements: string[]
+      error: string | null
+      applying: boolean
+    }
+  | {
+      kind: 'confirm'
+      title: string
+      message: string
+      confirmLabel: string
+      run: () => void
+    }
   | { kind: 'insertRow'; tabId: string }
+  | {
+      kind: 'prompt'
+      title: string
+      label: string
+      initial: string
+      confirmLabel: string
+      /** Why `value` will not do, or `null` to accept it. */
+      check: (value: string) => string | null
+      run: (value: string) => void
+    }
+  | { kind: 'importDbeaver' }
 
 export type PasswordRequest = {
   profile: Profile
@@ -166,7 +194,15 @@ export type State = {
   panels: { navigator: boolean; inspector: boolean }
   tree: Record<string, Loaded>
   expanded: Record<string, boolean>
+  /** Project folders kept even while empty, as `/`-joined paths. */
+  folders: string[]
+  /** Project folders the user closed. */
+  collapsedFolders: string[]
+  /** The navigator row last picked or revealed, by `nodeKey`. */
+  current: string | null
   filter: string
+  /** Databases read into the catalog so far, per connection being indexed. */
+  indexing: Record<string, { done: number; total: number }>
 }
 
 const initial: State = {
@@ -187,7 +223,11 @@ const initial: State = {
   panels: { navigator: true, inspector: true },
   tree: {},
   expanded: {},
+  folders: [],
+  collapsedFolders: [],
+  current: null,
   filter: '',
+  indexing: {},
 }
 
 export const useApp = create<State>(() => initial)
@@ -199,21 +239,30 @@ const set = useApp.setState
 export function resetApp() {
   set(initial, true)
   pending.clear()
+  starting.clear()
+  runTokens.clear()
+  refocusGrid.clear()
+  indexed.clear()
+  reindex.clear()
+  forgetGrids()
 }
 
 // --- Boot -------------------------------------------------------------------
 
 /** Loads everything saved, then marks the app ready. */
 export async function boot() {
-  const [profiles, catalog, buffers, recent, overrides, panels, notices] = await Promise.all([
-    saved.listProfiles(),
-    saved.catalog(),
-    saved.buffers(),
-    saved.getLayout<string[]>('recentTargets'),
-    saved.getLayout<Overrides>('keymap'),
-    saved.getLayout<State['panels']>('panelVisibility'),
-    saved.storeNotices(),
-  ])
+  const [profiles, catalog, buffers, recent, overrides, panels, notices, folders, collapsedFolders] =
+    await Promise.all([
+      saved.listProfiles(),
+      saved.catalog(),
+      saved.buffers(),
+      saved.getLayout<string[]>('recentTargets'),
+      saved.getLayout<Overrides>('keymap'),
+      saved.getLayout<State['panels']>('panelVisibility'),
+      saved.storeNotices(),
+      saved.getLayout<string[]>('projectFolders'),
+      saved.getLayout<string[]>('collapsedFolders'),
+    ])
   const tabs: Tab[] = buffers.map((b) => ({
     ...blankTab,
     id: b.id,
@@ -233,6 +282,8 @@ export async function boot() {
     overrides: overrides ?? {},
     panels: panels ?? initial.panels,
     notices,
+    folders: folders ?? [],
+    collapsedFolders: collapsedFolders ?? [],
   })
 }
 
@@ -287,11 +338,109 @@ export async function saveProfile(
   const profile = id
     ? await saved.updateProfile(id, fields, password)
     : await saved.createProfile(fields, password)
+  const before = id ? profileById(id) : undefined
   set((s) => ({
     profiles: id ? s.profiles.map((p) => (p.id === id ? profile : p)) : [...s.profiles, profile],
   }))
-  if (id) await disconnectProfile(id)
+  // Open sessions stay unless something they were opened with changed: a
+  // new name, colour or project does not end anyone's query.
+  if (before && (password.kind !== 'keep' || connectionChanged(before, profile)))
+    await disconnectProfile(before.id)
   return profile
+}
+
+/**
+ * Imports the chosen DBeaver connections (by candidate key), with their
+ * saved passwords going straight to the keychain when `passwords`.
+ */
+export async function importDbeaver(keys: string[], passwords: boolean) {
+  const result = await saved.dbeaverImport(keys, passwords)
+  set((s) => ({ profiles: [...s.profiles, ...result.imported] }))
+  const n = result.imported.length
+  say(
+    `Imported ${n} connection${n === 1 ? '' : 's'} from DBeaver` +
+      (result.skipped.length > 0 ? `; ${result.skipped.length} could not be.` : '.'),
+    result.skipped.length > 0 && n === 0,
+  )
+  return result
+}
+
+// --- Project folders ------------------------------------------------------------
+
+function saveFolders(folders: string[]) {
+  const unique = [...new Set(folders)].sort()
+  set({ folders: unique })
+  void saved.setLayout('projectFolders', unique).catch(() => {})
+}
+
+/** Moves a connection into the folder at `project` (`null` for the top level). */
+export async function moveProfile(id: string, project: string | null) {
+  const profile = profileById(id)
+  const to = normalPath(project)
+  if (!profile || (profile.project ?? null) === to) return
+  const { id: _, createdMs, updatedMs, ...fields } = profile
+  try {
+    await saveProfile(id, { ...fields, project: to }, { kind: 'keep' })
+  } catch (err) {
+    say(`Could not move ${profile.name}: ${errorText(err)}`, true)
+  }
+}
+
+/** Adds an empty folder named `name` inside `parent`. */
+export function createFolder(parent: string | null, name: string) {
+  const path = normalPath(`${parent ?? ''}/${name}`)
+  if (!path) return
+  saveFolders([...get().folders, path])
+  setFolderOpen(path, true)
+  if (parent) setFolderOpen(parent, true)
+}
+
+/**
+ * Moves the folder at `from` (with everything in it) to `to`: a rename when
+ * only the last name differs. Refuses to move a folder into itself.
+ */
+export async function moveFolder(from: string, to: string | null) {
+  if (to !== null && within(to, from)) {
+    say('A folder cannot be moved into itself.', true)
+    return
+  }
+  const target = (path: string) => moved(path, from, to)
+  saveFolders(
+    get()
+      .folders.flatMap((f) => (within(f, from) ? [target(f) ?? ''] : [f]))
+      .filter(Boolean),
+  )
+  set((s) => ({
+    collapsedFolders: s.collapsedFolders.flatMap((f) => (within(f, from) ? [] : [f])),
+  }))
+  for (const p of get().profiles) {
+    if (within(p.project ?? null, from)) await moveProfile(p.id, target(p.project ?? ''))
+  }
+}
+
+/** Removes a folder; what was in it moves up to its parent. */
+export async function deleteFolder(path: string) {
+  const parent = parentOf(path)
+  saveFolders(
+    get()
+      .folders.flatMap((f) => (f === path ? [] : within(f, path) ? [moved(f, path, parent) ?? ''] : [f]))
+      .filter(Boolean),
+  )
+  for (const p of get().profiles) {
+    if (within(p.project ?? null, path)) await moveProfile(p.id, moved(p.project ?? '', path, parent))
+  }
+}
+
+export function setFolderOpen(path: string, open: boolean) {
+  const rest = get().collapsedFolders.filter((f) => f !== path)
+  const collapsedFolders = open ? rest : [...rest, path]
+  set({ collapsedFolders })
+  void saved.setLayout('collapsedFolders', collapsedFolders).catch(() => {})
+}
+
+function connectionChanged(a: Profile, b: Profile): boolean {
+  const strip = ({ name, color, project, createdMs, updatedMs, ...rest }: Profile) => rest
+  return JSON.stringify(strip(a)) !== JSON.stringify(strip(b))
 }
 
 export async function deleteProfile(id: string) {
@@ -374,6 +523,76 @@ export function isConnected(profileId: string): boolean {
   return Object.keys(get().sessions).some((k) => k.startsWith(prefix))
 }
 
+/** When each connection's databases were last read into the catalog, this run. */
+const indexed = new Map<string, number>()
+/** Connections refreshed by hand: their next search reads every database again. */
+const reindex = new Set<string>()
+/** How long a database's cached table list is trusted before a search reads it again. */
+const INDEX_FRESH_MS = 60 * 60_000
+
+/** When `database`'s tables were last read into the catalog cache, if ever. */
+function indexedAt(profileId: string, database: string): number | null {
+  let at: number | null = null
+  for (const e of get().catalog) {
+    if (e.profileId === profileId && e.database === database && e.schema !== null) {
+      at = Math.max(at ?? 0, Number(e.refreshedMs))
+    }
+  }
+  return at
+}
+
+/**
+ * Reads the tables of every database on a connection into the catalog, so
+ * `Mod+P` and the navigator filter find them without each database being
+ * opened first. Runs in the background two databases at a time, each over a
+ * connection that is closed once read; results show up as they arrive. A
+ * database read in the last hour (in this run or an earlier one) is not read
+ * again, unless `force`.
+ */
+export async function indexProfile(profileId: string, force = reindex.has(profileId)) {
+  const last = indexed.get(profileId)
+  if (get().indexing[profileId] || (!force && last !== undefined && Date.now() - last < INDEX_FRESH_MS))
+    return
+  indexed.set(profileId, Date.now())
+  reindex.delete(profileId)
+  const progress = (done: number, total: number) =>
+    set((s) => ({ indexing: { ...s.indexing, [profileId]: { done, total } } }))
+  try {
+    const open = Object.entries(get().sessions).find(([k]) => k.startsWith(`${profileId}\u0000`))?.[1]
+    const session = open ?? (await ensureSession(profileId, null))
+    const listed = await ipc.listDatabases(session.id)
+    const all = listed.length > 0 ? listed : session.database ? [session.database] : []
+    const now = Date.now()
+    const databases = all.filter((d) => {
+      const at = indexedAt(profileId, d)
+      return force || at === null || now - at > INDEX_FRESH_MS
+    })
+    if (databases.length === 0) return
+    // The connected database first: its tables are the likeliest wanted.
+    databases.sort((a, b) => Number(b === session.database) - Number(a === session.database))
+    let done = 0
+    progress(done, databases.length)
+    const queue = [...databases]
+    const worker = async () => {
+      for (let database = queue.shift(); database !== undefined; database = queue.shift()) {
+        // A database this user may not open is skipped; the rest still index.
+        await saved.indexDatabase(session.id, profileId, database).catch(() => {})
+        progress(++done, databases.length)
+        await reloadCatalog()
+      }
+    }
+    await Promise.all([worker(), worker()])
+  } catch {
+    // Not connected (or the password prompt was dismissed): try again next time.
+    indexed.delete(profileId)
+  } finally {
+    set((s) => {
+      const { [profileId]: _, ...rest } = s.indexing
+      return { indexing: rest }
+    })
+  }
+}
+
 export async function reloadCatalog() {
   try {
     set({ catalog: await saved.catalog() })
@@ -442,6 +661,34 @@ function nextTitle(): string {
 }
 
 /**
+ * Runs `then` at once when tab `tabId` has no unsaved row changes; otherwise
+ * asks first, since `then` (`what`, such as "run the query") throws them away.
+ */
+function unlessDraft(tabId: string, what: string, then: () => void) {
+  const tab = get().tabs.find((t) => t.id === tabId)
+  const n = draftSize(tab?.draft ?? null)
+  if (n === 0) {
+    then()
+    return
+  }
+  openDialog({
+    kind: 'confirm',
+    title: 'Discard unsaved changes?',
+    message: `This tab has ${n} unsaved change${n === 1 ? '' : 's'} to its rows. To ${what}, they are discarded.`,
+    confirmLabel: 'Discard changes',
+    run: () => {
+      updateTab(tabId, { draft: null })
+      then()
+    },
+  })
+}
+
+/** Whether the selection is a row from a result (rather than a navigator node). */
+function forgetRowSelection() {
+  if (get().selection?.kind === 'row') set({ selection: null })
+}
+
+/**
  * Opens a tab on `target` (or the front tab's target) and makes it active.
  * A tab opened on `table` gets the filter bar.
  */
@@ -459,28 +706,67 @@ export function newTab(target?: Target | null, sql = '', table: TableSource | nu
     cursor: sql.length,
     table,
   }
+  forgetRowSelection()
   set((s) => ({ tabs: [...s.tabs, tab], activeTabId: tab.id }))
   persistTab(tab, true)
   if (where?.profileId) touchTarget({ profileId: where.profileId, database: where.database })
   return tab
 }
 
+/**
+ * Shows a table's or view's rows: brings its tab forward if one is open,
+ * otherwise opens a tab on it and runs it.
+ */
+export async function openTable(target: Target, schema: string | null, name: string) {
+  const open = get().tabs.find(
+    (t) =>
+      t.profileId === target.profileId &&
+      t.database === target.database &&
+      t.table?.schema === schema &&
+      t.table?.name === name,
+  )
+  if (open) {
+    activateTab(open.id)
+    return
+  }
+  const profile = profileById(target.profileId)
+  if (!profile) return
+  let sql: string
+  try {
+    sql = await ipc.filterQuery(profile.engine, schema, name, '')
+  } catch (err) {
+    say(errorText(err), true)
+    return
+  }
+  const tab = newTab(target, sql, { schema, name })
+  await runScript(tab.id, sql, 0, ROW_CAP)
+}
+
 export function activateTab(id: string) {
+  if (id !== get().activeTabId) forgetRowSelection()
   set({ activeTabId: id })
 }
 
 export function jumpToTab(index: number) {
   const tab = get().tabs[index]
-  if (tab) set({ activeTabId: tab.id })
+  if (tab) activateTab(tab.id)
 }
 
+/** Closes tab `id`, asking first when it has unsaved row changes. */
 export function closeTab(id = get().activeTabId) {
+  if (id) unlessDraft(id, 'close the tab', () => closeNow(id))
+}
+
+function closeNow(id: string) {
   const tabs = get().tabs
   const index = tabs.findIndex((t) => t.id === id)
   const tab = tabs[index]
   if (!tab) return
+  // A run still starting has no id yet; dropping its token makes it stop itself.
+  runTokens.delete(tab.id)
   if (tab.run?.status === 'running' && tab.run.runId !== null) void ipc.cancelRun(tab.run.runId)
   freeResults(tab)
+  forgetRowSelection()
   forgetEditor(tab.id)
   clearTimeout(saveTimers.get(tab.id))
   const rest = tabs.filter((t) => t.id !== id)
@@ -488,7 +774,10 @@ export function closeTab(id = get().activeTabId) {
   set((s) => ({
     tabs: rest,
     activeTabId: s.activeTabId === id ? (next?.id ?? null) : s.activeTabId,
-    closedTabs: [{ ...tab, run: null, plan: null, view: 'results' as const }, ...s.closedTabs].slice(0, 20),
+    closedTabs: [
+      { ...tab, run: null, plan: null, draft: null, view: 'results' as const },
+      ...s.closedTabs,
+    ].slice(0, 20),
   }))
   void saved.deleteBuffer(tab.id).catch(() => {})
 }
@@ -497,12 +786,16 @@ export function reopenTab() {
   const [tab, ...rest] = get().closedTabs
   if (!tab) return
   const restored = { ...tab, title: get().tabs.some((t) => t.title === tab.title) ? nextTitle() : tab.title }
+  forgetRowSelection()
   set((s) => ({ tabs: [...s.tabs, restored], activeTabId: restored.id, closedTabs: rest }))
   persistTab(restored, true)
 }
 
 export function setTabText(id: string, sql: string, cursor: number) {
   updateTab(id, { sql, cursor })
+  // The editor drops an error's underline once the text changes; forget it
+  // too, or it would come back at the old place when the editor remounts.
+  updateTab(id, (t) => (t.run?.errorAt != null ? { run: { ...t.run, errorAt: null } } : {}))
   const tab = get().tabs.find((t) => t.id === id)
   if (tab) persistTab(tab)
 }
@@ -511,16 +804,32 @@ export function setTabCursor(id: string, cursor: number) {
   updateTab(id, { cursor })
 }
 
-/** Points tab `id` (or a new tab when there is none) at `target`. */
+/**
+ * Points tab `id` (or a new tab when there is none) at `target`. Results
+ * from the old target are put away, so nothing on screen (or saved from the
+ * edit bar) belongs to a database the tab no longer points at.
+ */
 export function retarget(target: Target, id = get().activeTabId) {
   const tab = get().tabs.find((t) => t.id === id)
   if (!tab) {
     newTab(target)
     return
   }
-  updateTab(tab.id, { profileId: target.profileId, database: target.database })
-  persistTab({ ...tab, ...target }, true)
-  touchTarget(target)
+  if (tab.profileId === target.profileId && tab.database === target.database) return
+  if (tab.run?.status === 'running') {
+    say('Cancel the running query before switching this tab to another database.')
+    return
+  }
+  unlessDraft(tab.id, 'switch database', () => {
+    const current = get().tabs.find((t) => t.id === tab.id)
+    if (!current) return
+    freeResults(current)
+    updateTab(tab.id, { run: null, plan: null, draft: null })
+    forgetRowSelection()
+    updateTab(tab.id, { profileId: target.profileId, database: target.database })
+    persistTab({ ...current, ...target }, true)
+    touchTarget(target)
+  })
 }
 
 /** Records `target` as just used, and starts connecting so it is ready. */
@@ -587,7 +896,10 @@ async function sessionFor(tab: Tab): Promise<{ profile: Profile; session: Sessio
     return null
   }
   try {
-    return { profile, session: await ensureSession(profile.id, tab.database) }
+    if (!get().sessions[targetKey(profile.id, tab.database)]) say(`Connecting to ${profile.name}…`)
+    const session = await ensureSession(profile.id, tab.database)
+    if (get().message?.text.startsWith('Connecting to ')) set({ message: null })
+    return { profile, session }
   } catch (err) {
     if (!(isQsError(err) && err.kind === 'cancelled')) say(errorText(err), true)
     return null
@@ -597,25 +909,54 @@ async function sessionFor(tab: Tab): Promise<{ profile: Profile; session: Sessio
 /** Runs the selection, the statement under the cursor, or everything, in the front tab. */
 export async function runActive(mode: 'statement' | 'all') {
   const tab = activeTab()
-  if (!tab || tab.run?.status === 'running') return
+  if (!tab || busy(tab)) return
   const profile = profileById(tab.profileId)
   if (!profile) {
     say('Pick a database for this tab first.')
     openDialog({ kind: 'switcher' })
     return
   }
-  const text = await textToRun(tab, profile, mode)
+  let text: { script: string; offset: number } | null
+  try {
+    text = await textToRun(tab, profile, mode)
+  } catch (err) {
+    say(errorText(err), true)
+    return
+  }
   if (!text || text.script.trim() === '') return
-  await runScript(tab.id, text.script, text.offset, ROW_CAP)
+  const { script, offset } = text
+  unlessDraft(tab.id, 'run the query', () => void runScript(tab.id, script, offset, ROW_CAP))
 }
 
 /** Runs the front tab's last script again with no row cap. */
 export async function runAgainUncapped() {
   const tab = activeTab()
   const run = tab?.run
-  if (!tab || !run || run.status === 'running') return
-  await runScript(tab.id, run.script, run.offset, null)
+  if (!tab || !run || busy(tab)) return
+  unlessDraft(tab.id, 'run the query again', () => void runScript(tab.id, run.script, run.offset, null))
 }
+
+/**
+ * Each tab's current run, by a token made when it starts. Events from a run
+ * whose token is no longer the tab's (the tab closed, or ran again) are
+ * dropped, and their results closed.
+ */
+const runTokens = new Map<string, symbol>()
+
+/** Tabs whose run is connecting, before it shows as running. */
+const starting = new Set<string>()
+
+/** Whether a run in `tab` is starting (connecting) or going; says so if it is. */
+function busy(tab: Tab): boolean {
+  if (starting.has(tab.id) || tab.run?.status === 'running') {
+    say('A query is already running in this tab.')
+    return true
+  }
+  return false
+}
+
+/** Tabs whose grid had focus when a new run replaced it; the new grid takes focus. */
+export const refocusGrid = new Set<string>()
 
 async function runScript(
   tabId: string,
@@ -625,12 +966,18 @@ async function runScript(
   confirmed = false,
 ) {
   const tab = get().tabs.find((t) => t.id === tabId)
-  if (!tab) return
-  const target = await sessionFor(tab)
-  if (!target) return
+  if (!tab || busy(tab)) return
+  const token = Symbol(tabId)
+  runTokens.set(tabId, token)
+  const live = () => runTokens.get(tabId) === token
+  starting.add(tabId)
+  const target = await sessionFor(tab).finally(() => starting.delete(tabId))
+  if (!target || !live()) return
   const { profile, session } = target
-  if (tab.draft && draftSize(tab.draft) > 0) say('The unsaved changes to the last result were discarded.')
-  freeResults(tab)
+  // Kept until the server accepts the script: a schema change it asks about
+  // leaves these results in place if the user declines.
+  const previous = get().tabs.find((t) => t.id === tabId)?.run ?? null
+  if (document.activeElement?.closest('[role="grid"]')) refocusGrid.add(tabId)
   updateTab(tab.id, {
     view: 'results',
     draft: null,
@@ -650,7 +997,8 @@ async function runScript(
       errorAt: null,
     },
   })
-  set({ selection: null, message: null })
+  forgetRowSelection()
+  set({ message: null })
 
   try {
     const runId = await ipc.run(
@@ -658,6 +1006,10 @@ async function runScript(
       script,
       rowCap,
       (event) => {
+        if (!live()) {
+          if (event.event === 'resultStarted') void ipc.closeResult(event.resultId).catch(() => {})
+          return
+        }
         switch (event.event) {
           case 'statementStarted':
             updateRun(tab.id, (r) => {
@@ -735,10 +1087,17 @@ async function runScript(
       },
       { profileId: profile.id, database: tab.database ?? session.database, confirmed },
     )
+    if (previous) freeResults({ ...tab, run: previous })
+    if (!live()) {
+      // The tab closed while the run was starting.
+      void ipc.cancelRun(runId).catch(() => {})
+      return
+    }
     updateRun(tab.id, () => ({ runId }))
   } catch (err) {
+    refocusGrid.delete(tabId)
     if (isQsError(err) && err.kind === 'confirmationNeeded') {
-      updateTab(tab.id, { run: null })
+      updateTab(tab.id, { run: previous })
       openDialog({
         kind: 'confirmRun',
         message: err.message,
@@ -747,6 +1106,7 @@ async function runScript(
       })
       return
     }
+    if (previous) freeResults({ ...tab, run: previous })
     updateRun(tab.id, () => ({ status: 'failed', error: isQsError(err) ? err : null }))
     if (!isQsError(err)) say(errorText(err), true)
   }
@@ -805,7 +1165,13 @@ export async function explainActive() {
   if (!tab) return
   const target = await sessionFor(tab)
   if (!target) return
-  const text = await textToRun(tab, target.profile, 'statement')
+  let text: { script: string; offset: number } | null
+  try {
+    text = await textToRun(tab, target.profile, 'statement')
+  } catch (err) {
+    say(errorText(err), true)
+    return
+  }
   if (!text || text.script.trim() === '') return
   const sql = text.script
   updateTab(tab.id, { view: 'plan', plan: { status: 'loading', sql } })
@@ -824,7 +1190,7 @@ export async function explainActive() {
 export async function applyFilter(filter: string) {
   const tab = activeTab()
   const profile = profileById(tab?.profileId ?? null)
-  if (!tab?.table || !profile) return
+  if (!tab?.table || !profile || busy(tab)) return
   let sql: string
   try {
     sql = await ipc.filterQuery(profile.engine, tab.table.schema, tab.table.name, filter)
@@ -832,9 +1198,11 @@ export async function applyFilter(filter: string) {
     say(errorText(err), true)
     return
   }
-  updateTab(tab.id, { filter, sql, cursor: 0 })
-  persistTab({ ...tab, sql }, true)
-  await runScript(tab.id, sql, 0, ROW_CAP)
+  unlessDraft(tab.id, 'filter the rows', () => {
+    updateTab(tab.id, { filter, sql, cursor: 0 })
+    persistTab({ ...tab, sql }, true)
+    void runScript(tab.id, sql, 0, ROW_CAP)
+  })
 }
 
 // --- Editing ------------------------------------------------------------------
@@ -874,6 +1242,12 @@ export function draftEdits(draft: Draft): RowEdit[] {
 }
 
 function changeDraft(tabId: string, resultId: number, change: (draft: Draft) => Draft) {
+  const held = get().tabs.find((t) => t.id === tabId)?.draft
+  if (held && held.resultId !== resultId && draftSize(held) > 0) {
+    // One draft per tab: another statement's changes are waiting.
+    say('Save or discard the changes to the other result first.', true)
+    return
+  }
   updateTab(tabId, (t) => {
     const current =
       t.draft?.resultId === resultId ? t.draft : { resultId, updates: {}, deletes: [], inserts: [] }
@@ -930,14 +1304,40 @@ export function discardDraft(tabId: string) {
   updateTab(tabId, { draft: null })
 }
 
+/** Takes one reviewed change back out of the draft, and reviews what is left. */
+export async function dropEdit(tabId: string, edit: RowEdit, index: number) {
+  const draft = get().tabs.find((t) => t.id === tabId)?.draft
+  if (!draft) return
+  if (edit.kind === 'update') {
+    changeDraft(tabId, draft.resultId, (d) => {
+      const updates = { ...d.updates }
+      delete updates[edit.row]
+      return { ...d, updates }
+    })
+  } else if (edit.kind === 'delete') {
+    toggleDeleteRows(tabId, draft.resultId, [edit.row])
+  } else {
+    // Inserts come last, in draft order.
+    const first = draftEdits(draft).length - draft.inserts.length
+    removeInsert(tabId, draft.resultId, index - first)
+  }
+  await reviewDraft()
+}
+
 /** Shows the statements the front tab's draft would run, for review. */
 export async function reviewDraft() {
+  // A cell still being edited is kept first, so the review shows it.
+  document.querySelector<HTMLInputElement>('input[data-cell-editor]')?.blur()
   const tab = activeTab()
   const draft = tab?.draft
-  if (!tab || !draft) return
+  if (!tab || !draft) {
+    if (get().dialog?.kind === 'review') closeDialog()
+    return
+  }
   try {
-    const statements = await ipc.previewEdits(draft.resultId, draftEdits(draft))
-    openDialog({ kind: 'review', tabId: tab.id, statements, error: null, applying: false })
+    const edits = draftEdits(draft)
+    const statements = await ipc.previewEdits(draft.resultId, edits)
+    openDialog({ kind: 'review', tabId: tab.id, edits, statements, error: null, applying: false })
   } catch (err) {
     say(`Those changes cannot be saved: ${errorText(err)}`, true)
   }
@@ -952,10 +1352,11 @@ export async function applyDraft() {
   if (!tab || !draft) return
   set({ dialog: { ...dialog, applying: true, error: null } })
   try {
-    const ran = await ipc.applyEdits(draft.resultId, draftEdits(draft))
+    // Exactly what was reviewed, even if the draft changed behind the dialog.
+    const ran = await ipc.applyEdits(draft.resultId, dialog.edits)
     updateTab(tab.id, { draft: null })
     closeDialog()
-    say(`Saved ${ran.length} change${ran.length === 1 ? '' : 's'}.`)
+    const saved = `Saved ${ran.length} change${ran.length === 1 ? '' : 's'}.`
     const run = tab.run
     // Show the saved rows by running the query again, when it only reads.
     if (
@@ -964,6 +1365,9 @@ export async function applyDraft() {
       !run.script.trim().replace(/;\s*$/, '').includes(';')
     ) {
       await runScript(tab.id, run.script, run.offset, run.rowCap)
+      say(saved)
+    } else {
+      say(`${saved} Run the query again to see them.`)
     }
   } catch (err) {
     set({ dialog: { ...dialog, applying: false, error: errorText(err) } })
@@ -1002,7 +1406,11 @@ export async function loadNode(node: NodeRef, force = false) {
   try {
     switch (node.kind) {
       case 'connection': {
-        const session = await ensureSession(node.profileId, null)
+        // Any open session on the connection can list its databases.
+        const open = Object.entries(get().sessions).find(([k]) =>
+          k.startsWith(`${node.profileId}\u0000`),
+        )?.[1]
+        const session = open ?? (await ensureSession(node.profileId, null))
         const listed = await ipc.listDatabases(session.id)
         const databases = listed.length > 0 ? listed : session.database ? [session.database] : []
         setLoaded(key, { status: 'ready', databases })
@@ -1040,6 +1448,11 @@ export function toggleNode(node: NodeRef) {
 /** Reloads `node` and forgets what was loaded beneath it. */
 export function refreshNode(node: NodeRef) {
   const key = nodeKey(node)
+  // The next search reads the connection's databases again.
+  if (node.kind === 'connection') {
+    indexed.delete(node.profileId)
+    reindex.add(node.profileId)
+  }
   set((s) => ({
     tree: Object.fromEntries(Object.entries(s.tree).filter(([k]) => !k.startsWith(`${key}/`))),
   }))
@@ -1047,7 +1460,68 @@ export function refreshNode(node: NodeRef) {
 }
 
 export function select(selection: Selection | null) {
-  set({ selection })
+  if (selection?.kind === 'node') set({ selection, current: nodeKey(selection.node) })
+  else set({ selection })
+}
+
+const GROUP_OF: Record<DbObject['kind'], ObjectGroup> = {
+  table: 'tables',
+  foreignTable: 'tables',
+  view: 'views',
+  materializedView: 'views',
+  function: 'functions',
+  procedure: 'functions',
+  sequence: 'sequences',
+}
+
+/**
+ * Shows a connection, database, schema or object in the navigator: opens
+ * the panel, expands (and loads) each level above it, highlights it and
+ * scrolls it into view. Clears a filter that could hide it.
+ */
+export async function reveal(node: NodeRef) {
+  if (!get().panels.navigator) togglePanel('navigator')
+  if (get().filter !== '') setFilter('')
+  const path: NodeRef[] = [{ kind: 'connection', profileId: node.profileId }]
+  if (node.kind !== 'connection')
+    path.push({ kind: 'database', profileId: node.profileId, database: node.database })
+  if (node.kind === 'schema' || node.kind === 'group' || node.kind === 'object') {
+    path.push({ kind: 'schema', profileId: node.profileId, database: node.database, schema: node.schema })
+  }
+  if (node.kind === 'object') {
+    path.push({
+      kind: 'group',
+      profileId: node.profileId,
+      database: node.database,
+      schema: node.schema,
+      group: GROUP_OF[node.object.kind] ?? 'tables',
+    })
+  }
+  const key = nodeKey(node)
+  set({ current: key })
+  // One session in the node's own database lists everything above it too.
+  if (node.kind !== 'connection') {
+    try {
+      await ensureSession(node.profileId, node.database)
+    } catch {
+      // Each level below reports its own error.
+    }
+  }
+  for (const level of path) {
+    set((s) => ({ expanded: { ...s.expanded, [nodeKey(level)]: true } }))
+    await loadNode(level)
+  }
+  scrollToNode(key)
+}
+
+/** Scrolls the navigator row for `key` into view once it is drawn. */
+function scrollToNode(key: string, tries = 10) {
+  const row = document.querySelector<HTMLElement>(`[data-node-key="${CSS.escape(key)}"]`)
+  if (row) {
+    row.scrollIntoView?.({ block: 'nearest' })
+    return
+  }
+  if (tries > 0) requestAnimationFrame(() => scrollToNode(key, tries - 1))
 }
 
 export function setFilter(filter: string) {
