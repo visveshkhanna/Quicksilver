@@ -1,0 +1,58 @@
+---
+title: Import from DBeaver
+description: Bring your saved DBeaver connections, folders and passwords into Quicksilver.
+---
+
+Quicksilver can read the connections DBeaver has saved on this machine and import the ones you pick.
+
+## Start the import
+
+- On first run, when the navigator is empty and DBeaver has connections to offer, the navigator shows **Import N connections from DBeaver** as its first button.
+- At any time: the **+** menu at the top of the navigator, **Import from DBeaver…**.
+- Or the command palette (`Mod+Shift+P`): **Import connections from DBeaver**.
+
+## Where it looks
+
+Quicksilver reads DBeaver's `workspace6` folder in the places DBeaver uses for your user:
+
+| OS | Folder |
+| --- | --- |
+| macOS | `~/Library/DBeaverData/workspace6` |
+| Windows | `%APPDATA%\DBeaverData\workspace6` |
+| Linux | `$XDG_DATA_HOME/DBeaverData/workspace6` (or `~/.local/share/DBeaverData/workspace6`), and the Flatpak and Snap locations |
+
+If none is found, the dialog says so.
+
+## Pick connections
+
+The dialog lists every connection found, grouped by folder. All that can be imported are ticked; use **All** and **None** to change that.
+
+Some cannot be ticked:
+
+- **Already imported**: a saved connection already points at the same place. Connections you have imported are not offered again.
+- **Skipped**, with the reason: DBeaver does not say which database it is, the driver is not one Quicksilver knows, or the connection has no host or file set.
+
+**Save their passwords, encrypted** brings over the passwords DBeaver saved. Without it, or for a connection with no saved password, you are asked for the password when you connect. The dialog counts how many of the chosen connections have one.
+
+## What comes across
+
+- **Folders and projects** become project folders. DBeaver's default project, `General`, is left out of the path; other projects become a top-level folder.
+- **Host, port, user and database**, from the connection's settings or its JDBC URL.
+- **Passwords**, when you choose to save them. They are read in Rust from DBeaver's `credentials-config.json` and written straight to Quicksilver's encrypted password store. They never pass through the UI.
+- **Read-only** connections stay read-only. Others are imported as read-write.
+- **Colours**: the connection type's colour maps to the nearest of Quicksilver's colours. DBeaver's built-in production type becomes red.
+- **TLS**: a PostgreSQL `sslmode` in the URL or the SSL settings is kept. Settings Quicksilver cannot read exactly are imported as `require`, or `verify-ca` when a root certificate is set, and the dialog notes it so you can check.
+
+Notes under the list tell you about anything that did not come across:
+
+- An **SSH tunnel** is not imported; the connection is imported without it.
+- A sign-in other than DBeaver's native one (for example a cloud IAM model) is imported to ask for a password instead.
+- Other network settings, such as proxies, are not imported.
+
+## Engines
+
+Connections are mapped to engines by DBeaver's provider and driver. Redshift, Greenplum, TimescaleDB, YugabyteDB and CockroachDB import as PostgreSQL, since they speak its protocol.
+
+<Callout type="warn">
+  DBeaver connections for MySQL, MariaDB, DuckDB, SQL Server, ClickHouse, MongoDB, Redis and Snowflake are imported too, but Quicksilver has no driver for those engines yet. Connecting to one fails with a message saying the engine is not supported yet.
+</Callout>

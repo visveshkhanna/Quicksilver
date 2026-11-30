@@ -1,0 +1,55 @@
+---
+title: Appearance and layout
+description: Choose light, dark or the system theme, arrange the panels and tabs, and rebind shortcuts.
+---
+
+## Light, dark or the system's
+
+Quicksilver can match the system, or stay light or dark. Choose from the **Appearance** button in the title bar, or from the command palette (`Mod+Shift+P`): **Appearance: match the system**, **Appearance: light** or **Appearance: dark**.
+
+The choice is remembered between runs. The window frame follows it, and when it matches the system, the app (including the results grid) switches as soon as the OS does.
+
+## The window
+
+The window has three panels:
+
+- **Navigator**, on the left: connections and their databases. `Mod+B` shows or hides it.
+- **Workspace**, in the middle: query tabs, each with an editor above its results.
+- **Right panel**: the **Inspector** and **History** tabs. `Mod+Shift+I` shows or hides it, and it has its own close button. `Space` in the grid, or `Mod+Shift+H`, shows it again.
+
+The buttons at the ends of the title bar show and hide the navigator and the right panel too. Drag the separators to resize the panels, or the split between an editor and its results. Sizes and which panels are shown are kept between runs.
+
+The title bar also shows the front tab's connection and database.
+
+## Tabs
+
+Each tab is bound to a connection and database. Tabs, their text and their names are restored when you launch the app again.
+
+| Keys | What it does |
+| --- | --- |
+| `Mod+T` | New query tab |
+| `Mod+W` | Close the tab |
+| `Mod+Shift+T` | Reopen a closed tab |
+| `Mod+1` to `Mod+9` | Go to tab 1 to 9 |
+
+- Double-click a tab to rename it.
+- A dot on a tab means it holds unsaved row changes; a tab with a running query says so.
+- Tab names stay readable: when space runs short, the location (connection and database) gives way first, and says only as much as the tabs differ.
+- With no tabs open, the workspace offers its commands as buttons.
+
+Closing the window or quitting saves any tab text not yet saved, and asks before unsaved row changes are lost.
+
+## Rebinding shortcuts
+
+Press `Mod+,` (or **Keyboard shortcuts** in the command palette) to see every shortcut, grouped as **Everywhere**, **In the navigator** and **In the results grid**.
+
+To change one, click its keys and press the new combination. `Escape` stops recording without changing anything.
+
+- **Remove** leaves a command with no shortcut. It stays in the command palette.
+- **Reset** puts the default back.
+- Keys another command already uses are refused, with the name of that command. Change or remove that one first.
+- Some keys can never be given to a command, because something else always takes them: `Mod+1` to `Mod+9` (tab jumps) and the editor's `Mod+Z`, `Mod+Shift+Z`, `Mod+Y`, `Mod+A`, `Mod+C`, `Mod+X`, `Mod+V`, `Mod+F` and `Mod+/`. Grid commands also cannot take `Enter`, `Tab`, `Escape`, `F2` or the arrow keys.
+
+The navigator's keys and the grid's movement keys are fixed and shown for reference.
+
+Your changes are kept in `state.db` as overrides on top of the defaults. The [shortcuts reference](/docs/reference/shortcuts) lists every default.

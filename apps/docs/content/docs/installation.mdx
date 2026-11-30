@@ -1,0 +1,107 @@
+---
+title: Installation
+description: How to build and run Quicksilver from source, and how releases will be published.
+---
+
+import { Tab, Tabs } from 'fumadocs-ui/components/tabs';
+
+<Callout type="warn">
+  There are no published binaries yet. To use Quicksilver today, build it from source.
+</Callout>
+
+## How releases will work
+
+Releases will be published on [GitHub](https://github.com/visveshkhanna/Quicksilver/releases). Each one is built by a workflow when a version tag such as `v0.1.0` is pushed. The release is drafted first, every platform builds into it, and it is published only when all of them succeed. Versions starting with `v0.` are marked as pre-releases.
+
+Each release will carry installers for:
+
+- **macOS**: one universal build for Apple silicon and Intel, as a `.dmg`. It needs macOS 11 or later.
+- **Linux**: x64 and arm64, as `.deb`, `.rpm` and AppImage. They are built on Ubuntu 22.04, so they also run on older distributions.
+- **Windows**: x64, as `.msi` and an `.exe` installer.
+
+Each file gets a build provenance attestation from GitHub.
+
+## Build from source
+
+### Prerequisites
+
+- [Rust](https://rustup.rs), stable. The repository's `rust-toolchain.toml` picks the channel for you.
+- Node.js 24 or later.
+- pnpm 10.
+- The system packages Tauri needs on your OS. See Tauri's [prerequisites](https://v2.tauri.app/start/prerequisites/).
+
+<Tabs items={['macOS', 'Linux', 'Windows']}>
+<Tab value="macOS">
+
+Install the Xcode Command Line Tools if you do not have them:
+
+```sh
+xcode-select --install
+```
+
+</Tab>
+<Tab value="Linux">
+
+On Debian and Ubuntu, the repository has a script that installs the packages Tauri needs (it uses `sudo apt-get`):
+
+```sh
+scripts/install-linux-deps.sh
+```
+
+It installs `libwebkit2gtk-4.1-dev`, `build-essential`, `curl`, `wget`, `file`, `libxdo-dev`, `libssl-dev`, `libayatana-appindicator3-dev` and `librsvg2-dev`. On other distributions, install the equivalents.
+
+</Tab>
+<Tab value="Windows">
+
+Install the Microsoft C++ Build Tools and WebView2 as Tauri's prerequisites page describes. WebView2 is already present on current Windows 10 and 11.
+
+</Tab>
+</Tabs>
+
+### Get the code and install dependencies
+
+```sh
+git clone https://github.com/visveshkhanna/Quicksilver.git
+cd Quicksilver
+pnpm install
+```
+
+### Run it
+
+```sh
+pnpm dev
+```
+
+This starts the app with hot reload. The first run compiles the Rust workspace, which takes a while.
+
+<Callout type="info">
+  A development build keeps its data in a `dev` folder of its own, apart from an installed copy. Connections, saved passwords and history you create while trying things out never touch the installed app's. See [Where data lives](/docs/concepts/where-data-lives).
+</Callout>
+
+### Build installers
+
+```sh
+pnpm build
+```
+
+This builds a release version and its installers for the OS you are on, into:
+
+```text
+target/release/bundle
+```
+
+## Try it against a local database
+
+The repository has Docker Compose files with seeded development databases. To start PostgreSQL:
+
+```sh
+docker compose -f dev/compose.yaml up -d postgres
+```
+
+Then connect with this URL (the password is `quicksilver`):
+
+```text
+postgresql://quicksilver:quicksilver@127.0.0.1:15432/quicksilver_dev
+```
+
+The [Quick start](/docs/quick-start) walks through that first connection.

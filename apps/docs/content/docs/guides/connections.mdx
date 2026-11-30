@@ -1,0 +1,124 @@
+---
+title: Connections
+description: Add, edit and organise saved connections, with URLs, TLS, passwords, folders and colours.
+---
+
+A connection is saved as a profile: where to connect, how to get the password, its mode, colour and folder. Profiles live in `profiles.json`, which never holds a password. See [Where data lives](/docs/concepts/where-data-lives).
+
+## Open the form
+
+- `Mod+Shift+N`, or **New connection** in the command palette (`Mod+Shift+P`).
+- The **+** menu at the top of the navigator: **New connection…**, **New connection from a URL…** (opens the form with the URL field focused), **New folder…** and **Import from DBeaver…**.
+- Right-click a folder and choose **New connection here…** to create it inside that folder.
+- To change a saved connection, right-click it in the navigator and choose **Edit connection…**.
+
+The form has three sections: **Connection**, **Security** and **Behaviour**. **Test** connects once with what is in the form and disconnects. **Save** checks that the form is complete and tells you what is missing (a name, the file, a valid port, the password command) instead of saving an incomplete connection.
+
+A new connection is shown in the navigator and gets a query tab, ready to use.
+
+## Connection section
+
+| Field | What it is |
+| --- | --- |
+| URL | Paste or edit a URL to fill in the fields below it. |
+| Name | What the navigator shows. Until you type one, it follows the URL or the file name. |
+| Engine | The engines this build can connect to: PostgreSQL and SQLite. |
+| Host and port | For PostgreSQL. An empty port means the engine's default, 5432. A host starting with `/` is a Unix socket directory (macOS and Linux). |
+| File | For SQLite. Type a path or use **Choose…**. |
+| User | The user name. It may contain `@`, as cloud IAM users do. |
+| Password | Where the password comes from. See below. |
+| Database | The database to open first. Empty means the server's default. |
+
+### Paste a URL
+
+The URL field always shows the URL for the fields below it, without the password. Pasting a whole URL over it, or editing it, fills the fields in. If the URL cannot be read, the reason is shown under it and your text stays as typed.
+
+These work:
+
+```text
+postgresql://app@db.example.com:5432/orders?sslmode=verify-full
+postgres://alice%40corp.example:s3cret@db.example.com/orders
+jdbc:postgresql://db.example.com:5432/orders?user=app&password=s3cret
+sqlite:///Users/me/data/app.db
+```
+
+- A URL with a password fills in the password and sets the connection to save it.
+- `@` and `:` in a user name or password are written `%40` and `%3A`.
+- A blank password (`user:@host`) is kept as blank, not missing.
+- JDBC URLs, as other tools copy them, are read the same way. Their `user` and `password` parameters fill in a user and password the URL does not already have.
+- A URL for an engine this build cannot connect to yet is refused with a message saying so.
+
+The [connection URL reference](/docs/reference/connection-urls) lists every scheme and parameter.
+
+### Password
+
+Pick one of three sources:
+
+- **Saved, encrypted (or asked for).** Type a password to save it. Leave the box empty on a new connection to be asked when you connect; on a saved one, leaving it empty keeps the saved password. **Forget the saved password** removes it.
+- **No password.** Nothing is sent.
+- **From a command.** Quicksilver runs a program and uses what it prints, such as an IAM token or a secret from a password manager CLI. For example:
+
+  ```sh
+  aws rds generate-db-auth-token --hostname db.example.com --port 5432 --username app --region eu-west-1
+  ```
+
+  The command runs directly, not through a shell, so pipes, `$VAR` and `~` are not expanded. Quote an argument that holds spaces with `"` or `'`. It is run each time a connection opens.
+
+[Passwords](/docs/concepts/passwords) explains how saved passwords are stored and how the command is run.
+
+## Security section
+
+**TLS** sets the mode, with the meanings libpq gives `sslmode`:
+
+| Mode | Encrypted | Certificate checked |
+| --- | --- | --- |
+| `disable` | Never | No |
+| `prefer` (default) | If the server offers it | No |
+| `require` | Always | No, unless you give a root certificate, which makes it check the chain as `verify-ca` does |
+| `verify-ca` | Always | The certificate chain |
+| `verify-full` | Always | The chain and the host name |
+
+`allow` is not offered and is refused by name when it comes in a URL: it tries plaintext first and would send the password unencrypted to any server that accepts it. A mode is honoured exactly or refused; it is never quietly weakened.
+
+**Root certificate** is a PEM file of certificates to trust instead of the OS trust store. Type the path or use **Choose…**.
+
+An SQLite file has no network settings, so this section is disabled for it.
+
+## Behaviour section
+
+**Mode** decides what the connection may do:
+
+- **Read-only.** Writes are refused by the database connection itself.
+- **Read-write** (default). Reads and writes. A script that may change the schema asks first.
+- **Full.** Reads, writes and schema changes, without extra prompts.
+
+[Connection modes](/docs/concepts/connection-modes) explains exactly what each one enforces.
+
+**Colour** marks the connection wherever it appears, so production looks different from staging. There are eight: red, orange, yellow, green, teal, blue, purple and grey, or none.
+
+**Folder** puts the connection in a project folder. Type a path with `/` to nest, such as `Work/Client A`. Existing folders are suggested as you type.
+
+## Saving changes to a connection
+
+Saving reconnects the connection's open sessions only when something they connect with changed: not for a new name, colour or folder. If a query is running or a tab has unsaved row changes, you are asked first.
+
+## Project folders
+
+The navigator groups connections by folder. Folders nest up to eight levels deep.
+
+- Drag connections and folders onto a folder to move them.
+- Right-click a connection and choose **Move to folder…**, which suggests existing folders.
+- Right-click a folder for **New connection here…**, **New folder inside…**, **Rename…**, **Move to the top level** and **Delete folder…**.
+- Deleting a folder never deletes a connection. Its connections move up to the parent folder, or to the top level.
+- Folder names cannot contain `/` and cannot clash with a sibling's.
+
+## Other connection actions
+
+Right-click a connection in the navigator for:
+
+- **New query here** opens a tab on it. **Use in this tab** points the front tab at it.
+- **New database…**, **New schema…** and **New table…**, depending on the engine. See [Creating objects](/docs/guides/creating-objects).
+- **Copy name**, **Refresh** and, while connected, **Disconnect**.
+- **Delete connection…** deletes the profile and its saved password, after asking. Its tabs stay open, without a connection.
+
+A dot (●) beside a connection means it is connected. A read-only connection says **read-only** beside its name.

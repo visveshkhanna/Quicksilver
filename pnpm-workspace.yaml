@@ -1,2 +1,3 @@
 packages:
-  - apps/*
+  - apps/desktop
+# apps/docs is a standalone npm project, deployed on its own to Cloudflare.

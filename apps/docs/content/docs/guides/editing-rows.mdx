@@ -1,0 +1,87 @@
+---
+title: Editing rows
+description: Change cells, add and delete rows, review the exact statements and save them in one transaction.
+---
+
+You can edit the rows of a result in the grid. Changes collect in a draft, you review the exact statements, and they are saved in one transaction.
+
+## When a result can be edited
+
+The edit bar above the grid says whether a result can be edited. It can when:
+
+- the connection is not [read-only](/docs/concepts/connection-modes);
+- every column is read straight from one table (no expressions, no joins across tables, no column twice); and
+- each row can be named exactly:
+  - **by primary key**, when the table has one and every key column is in the result; or
+  - **by every value**, when the table has no primary key. Then every column of the table must be in the result, and each must be a type that can be compared with `=` (not `json`, `xml` and the like).
+
+When a result cannot be edited, the bar says **Read only:** and why, for example *the primary key column id is not in the result*. When it can, it says **Editable · rows named by primary key** or **by every value (no primary key)**.
+
+Opening a table from the navigator or `Mod+P` gives you an editable result whenever the table allows it.
+
+## Change cells
+
+With the grid focused, on a cell:
+
+| Keys | What it does |
+| --- | --- |
+| Any character | Start editing, replacing the value with what you typed |
+| `Enter` or `F2`, or double-click | Edit the value that is there |
+| `Enter` | Keep the value and move down |
+| `Tab` / `Shift+Tab` | Keep the value and move right or left |
+| `Shift+Enter` or `Alt+Enter` | A line break inside the value |
+| `Escape` | Cancel the edit |
+| `Mod+Shift+Backspace` | Set the selected cells to `NULL` |
+
+Setting a cell back to its original value forgets that change.
+
+## Delete rows
+
+Select cells in the rows and press `Mod+Backspace`, or right-click and choose **Delete row**. The rows are marked for deletion in the draft. Doing it again on marked rows keeps them (the menu item then reads **Keep**).
+
+## Add a row
+
+Choose **Add row** in the edit bar, or **Add a row…** from the cell menu. A dialog lists each column with its type, and for each column you pick:
+
+- **Value**: what you type. Typing in the box picks Value. A value left empty is an empty string.
+- **NULL**.
+- **Default** (the starting choice): the column is left out of the `INSERT`, so the table's default applies.
+
+**Add to changes** puts the row in the draft. New rows are not drawn in the grid; the edit bar counts them, and the review lists them.
+
+## The draft
+
+The edit bar counts unsaved changes, for example **3 unsaved changes (2 edited rows, 1 new row)**, and the tab shows a dot. **Discard** throws the draft away after asking.
+
+A tab holds changes for one result at a time. To edit another statement's result in the same tab, save or discard the first one's changes.
+
+Anything that would throw the draft away asks first: running a query, filtering, switching database, closing the tab, disconnecting, and closing or quitting the app.
+
+## Review and save
+
+Press `Mod+S`, or **Review and save** in the edit bar. The review lists every statement that will run, numbered, before anything runs. Each has an **Undo** button that takes that change out of the draft and leaves the rest.
+
+```sql
+UPDATE "sales"."accounts" SET "name" = 'Ada Lovelace' WHERE "id" = '42';
+DELETE FROM "sales"."accounts" WHERE "id" = '57';
+INSERT INTO "sales"."accounts" ("email", "country") VALUES ('new@example.com', 'GB');
+```
+
+On PostgreSQL every value is written as a quoted literal, which the server reads as the column's type. Names are always quoted.
+
+**Save in one transaction** runs them inside one transaction:
+
+- If every statement changed exactly one row, it commits.
+- If any statement fails, or changes no rows, or more than one, the whole transaction is rolled back and nothing is saved. The review says which change and how many rows it would have changed.
+
+What is saved is exactly what you reviewed, even if the draft changed behind the dialog. A cell you were still editing is kept before the review opens.
+
+After saving, if the tab's query is a single statement that only reads (`SELECT`, `TABLE` or `VALUES`), it runs again so you see the saved rows. Otherwise the status bar tells you to run it again.
+
+## Why the one-row rule
+
+For a table with a primary key, each statement names one row by its key, and the rule catches a row that changed or vanished since you read it.
+
+For a table without one, a row is named by all of its values. If two rows hold the same values, the statement would change both; the rule sees two rows changed and rolls everything back. So the rule is what proves the values were unique.
+
+Quicksilver never sends a `DELETE` with a broader condition, never `TRUNCATE` and never `DROP` to edit rows. The UI does not send SQL at all: it names rows and columns, and Rust writes each statement and checks it. See [Generated SQL](/docs/concepts/generated-sql).

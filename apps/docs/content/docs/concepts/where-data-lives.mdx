@@ -1,0 +1,93 @@
+---
+title: Where data lives
+description: The files Quicksilver keeps, where each OS puts them, and how damaged or newer files are handled.
+---
+
+import { Tab, Tabs } from 'fumadocs-ui/components/tabs';
+
+Quicksilver keeps everything it writes in one data directory: the OS's per-app data folder for the app id `dev.visvesh.quicksilver`.
+
+<Tabs items={['macOS', 'Windows', 'Linux']}>
+<Tab value="macOS">
+
+```text
+~/Library/Application Support/dev.visvesh.quicksilver
+```
+
+</Tab>
+<Tab value="Windows">
+
+```text
+%APPDATA%\dev.visvesh.quicksilver
+```
+
+That is the roaming app data folder, usually `C:\Users\<you>\AppData\Roaming`.
+
+</Tab>
+<Tab value="Linux">
+
+```text
+$XDG_DATA_HOME/dev.visvesh.quicksilver
+```
+
+With `XDG_DATA_HOME` unset, that is `~/.local/share/dev.visvesh.quicksilver`.
+
+</Tab>
+</Tabs>
+
+## Development builds are kept apart
+
+A development build (`pnpm dev`, or any debug build) uses a `dev` folder inside that directory instead:
+
+```text
+~/Library/Application Support/dev.visvesh.quicksilver/dev
+```
+
+So trying something out never touches the installed app's connections, saved passwords or history, and the two never share a key.
+
+## The files
+
+```text
+profiles.json    saved connections, never passwords
+passwords.json   saved passwords, each encrypted
+passwords.key    the per-install key the passwords are encrypted with
+state.db         history, favourites, tab text, layout, shortcuts and the catalog cache
+```
+
+### profiles.json
+
+Your saved connections: name, folder, colour, engine, host, port, user, database or file, TLS settings, mode, and where the password comes from. It is plain JSON you can read and back up. It never holds a password.
+
+### passwords.json and passwords.key
+
+Saved passwords, encrypted with AES-256-GCM under the key in `passwords.key`. On macOS and Linux both files are readable only by you (mode `0600`). See [Passwords](/docs/concepts/passwords).
+
+Deleting `passwords.key` makes every saved password unreadable; each is then asked for again when you connect.
+
+### state.db
+
+An SQLite database holding everything else Quicksilver remembers between runs:
+
+- **History**: every run, with its connection, database, time, duration, row count and error. The newest 10,000 runs are kept; older ones are dropped.
+- **Favourites**: name, SQL, where they run, their order, and how often and when they last ran.
+- **Tab buffers**: each tab's text, cursor, name, connection and database, so tabs come back on launch.
+- **Layout**: panel sizes and visibility, the theme, recently used databases, project folders, and your shortcut overrides.
+- **Catalog cache**: the names of databases, schemas and objects, so `Mod+K` and `Mod+P` can search them without connecting first.
+
+## Damaged and newer files
+
+Quicksilver never overwrites a file it cannot read:
+
+- A `profiles.json`, `passwords.json` or `state.db` that cannot be read is renamed to `<name>.corrupt-<millis>`, for example `profiles.json.corrupt-1764075600000`, and a fresh one is started. For `profiles.json` and `state.db` the status bar says so once, naming both files. For `passwords.json` it does not; you are asked for each password again.
+- A `profiles.json` written by a newer version of Quicksilver is read, but this version will not save over it, so it cannot drop fields it does not know. The status bar says so.
+- A `state.db` from a newer version is left alone, and this run keeps its state in memory only.
+
+Every file is written atomically: the new contents go to a temporary file beside it, which then replaces the old one, so a crash or a full disk never leaves half of a file.
+
+## Large results
+
+Results with more than 64 MB of cell text spill to an unnamed file in the system's temporary directory. The OS deletes it when the result closes or the app exits.
+
+## Backing up and moving
+
+To back up your setup, quit Quicksilver and copy the data directory. Copy `passwords.json` and `passwords.key` together: one is useless without the other. To move to another machine, copy the directory to the same place there.

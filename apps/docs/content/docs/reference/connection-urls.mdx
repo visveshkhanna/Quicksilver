@@ -1,0 +1,91 @@
+---
+title: Connection URLs
+description: The URL and JDBC forms the connection form reads, and every parameter it understands.
+---
+
+Paste a URL into the connection form's URL field to fill in its fields. See [Connections](/docs/guides/connections) for the form itself.
+
+## PostgreSQL
+
+```text
+postgresql://[user[:password]@]host[:port][/database][?parameters]
+```
+
+The scheme can be `postgresql` or `postgres`.
+
+```text
+postgresql://app@db.example.com/orders
+postgres://app:s3cret@db.example.com:6543/orders?sslmode=verify-full
+postgresql://alice%40corp.example:pw%3Ax@db.example.com/orders
+postgresql://app:@127.0.0.1/orders
+postgres://app@[::1]:5432/orders
+```
+
+- **User and password** are percent-decoded, so `@` is written `%40` and `:` is written `%3A`. User names with `@`, as cloud IAM users have, work.
+- **A blank password** (`app:@host`) is kept as blank and sent as blank. With no `:` at all (`app@host`), there is no password, and the form keeps whatever password source you chose.
+- **Port** defaults to 5432.
+- **Database** is optional; without one, the server picks its default.
+- **IPv6 hosts** go in brackets.
+
+## SQLite
+
+```text
+sqlite:///absolute/path/to/file.db[?parameters]
+```
+
+The scheme can be `sqlite` or `file`. Use three slashes before an absolute path, and percent-encode spaces:
+
+```text
+sqlite:///Users/me/data/app.db
+sqlite:///home/me/my%20data.db?mode=ro
+```
+
+A URL with no file (`sqlite:///`) is refused. The file must exist, unless you add `create=true`.
+
+On Windows, pick the file with **Choose…** in the form rather than typing a URL.
+
+## JDBC URLs
+
+A JDBC URL, as other tools copy them, is read the same way. The `jdbc:` prefix (in any case) is dropped, and the `user` and `password` parameters fill in a user and password the URL does not already have:
+
+```text
+jdbc:postgresql://db.example.com:5432/orders?user=app&password=s3cret
+```
+
+If the URL has user info before the host, that wins, and a `user` parameter is kept as an ordinary option.
+
+JDBC's own TLS parameters, such as `ssl=true`, are not read as a TLS mode. Use `sslmode`, or set the mode in the form's **Security** section after pasting.
+
+## Parameters
+
+| Parameter | Engine | What it does |
+| --- | --- | --- |
+| `sslmode` | PostgreSQL | TLS mode: `disable`, `prefer` (default), `require`, `verify-ca` or `verify-full`. `allow` is refused when connecting; any other value is an error. |
+| `sslrootcert` | PostgreSQL | Path to a PEM file of root certificates to trust instead of the OS trust store. With `require`, it makes the connection verify the chain. |
+| `application_name` | PostgreSQL | The name the server shows for the connection. Default: `Quicksilver`. |
+| `connect_timeout` | PostgreSQL | Seconds to wait for the connection. Default: 15. |
+| `user`, `password` | PostgreSQL | Fill in a user or password missing from the URL (see JDBC above). |
+| `mode=ro` | SQLite | Open the file read-only, as a read-only connection does. |
+| `create=true` | SQLite | Create the file if it does not exist. |
+
+Other parameters are kept with the connection, and shown in its URL, but have no effect.
+
+The TLS modes are described in [Connections](/docs/guides/connections).
+
+## Planned engines
+
+These schemes are recognised, but this build has no driver for them, so the form says it cannot connect to them yet:
+
+| Engine | Schemes |
+| --- | --- |
+| MySQL | `mysql` |
+| MariaDB | `mariadb` |
+| DuckDB | `duckdb` |
+| SQL Server | `mssql`, `sqlserver` |
+| ClickHouse | `clickhouse` |
+| MongoDB | `mongodb`, `mongodb+srv` |
+| Redis, Valkey | `redis`, `rediss`, `valkey` |
+| Snowflake | `snowflake` |
+| Turso | `libsql`, `turso` |
+
+Any other scheme is refused with a message naming it.

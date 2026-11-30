@@ -1,0 +1,56 @@
+---
+title: Connection modes
+description: What read-only, read-write and full mode each allow, and where each rule is enforced.
+---
+
+Every connection has a mode, set in the **Behaviour** section of the [connection form](/docs/guides/connections). The modes are enforced in Rust and by the database connection, not only by the UI.
+
+| | Read-only | Read-write (default) | Full |
+| --- | --- | --- | --- |
+| Run queries that read | Yes | Yes | Yes |
+| Run statements that write rows | Refused by the database | Yes | Yes |
+| Run statements that may change the schema | Refused by the database | Asks first | Yes |
+| Edit rows in the grid | No | Yes | Yes |
+| Create databases, schemas and tables | No | Yes, after review | Yes, after review |
+
+## Read-only
+
+A read-only connection is opened so that the database itself refuses writes:
+
+- **SQLite** opens the file read-only. Nothing in a session can lift that.
+- **PostgreSQL** connects with `default_transaction_read_only` on, so every transaction starts read-only and the server refuses `INSERT`, `UPDATE`, `DELETE`, DDL and the like.
+
+On top of that, Quicksilver will not offer row editing on a read-only connection (the edit bar says **Read only: this connection is read-only**), the create items are disabled, and Rust refuses an edit or a create even if one were asked for. The toolbar shows **READ-ONLY**, and the navigator marks the connection.
+
+<Callout type="warn">
+  On PostgreSQL, read-only mode guards against accidents. It is not a security boundary: a statement such as `SET default_transaction_read_only = off` lifts it for the session. For a hard guarantee, connect as a role that has only read privileges.
+</Callout>
+
+## Read-write
+
+A read-write connection runs reads and row writes as you send them. Before it runs a script containing a statement that may change the schema, it asks.
+
+Quicksilver reads each statement's parse tree to decide. These ask:
+
+- `CREATE`, `ALTER`, `DROP`, `TRUNCATE`, `GRANT`, `REVOKE`, `COMMENT`, `RENAME`, `REINDEX`, `CLUSTER`, `REFRESH`.
+- `DO` blocks and `CALL`, which may do anything.
+- A `WITH` that does not parse, and any statement Quicksilver does not recognise. When in doubt, it asks.
+
+These run without asking:
+
+- Reads: `SELECT`, `VALUES`, `TABLE`, `SHOW`, `EXPLAIN`. An `EXPLAIN ANALYZE` runs its statement, so it counts as the statement it explains.
+- Row writes: `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `COPY`, including a `WITH` that modifies data.
+- Transaction control: `BEGIN`, `COMMIT`, `ROLLBACK`, `SAVEPOINT`.
+- Session statements: `SET`, `RESET`, `PRAGMA`, `ANALYZE`, `VACUUM`, `LISTEN`, `NOTIFY` and similar.
+
+The dialog lists the statements that need confirming. **Run the script** runs the whole script; **Don't run** runs nothing and keeps your previous results. The check is in Rust: a script that needs confirming is refused until it is confirmed.
+
+Creating objects from the UI does not ask again, because it already goes through its own review.
+
+## Full
+
+A full connection runs everything without extra prompts. Row edits and creates still show their review, since that is where you read the generated statements.
+
+## Changing the mode
+
+Edit the connection and pick another mode. Because the mode changes how the connection is opened, saving reconnects its open sessions, and asks first if a query is running or a tab has unsaved row changes.

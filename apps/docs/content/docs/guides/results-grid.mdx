@@ -1,0 +1,70 @@
+---
+title: Results grid
+description: Move around results, select and copy cells, and sort, pin, hide and fit columns.
+---
+
+The results grid is drawn on a canvas and pages its rows from Rust, so a million rows cost what the screen shows. Each value is shown as the server prints it: exact numerics, `-Infinity`, `\x` hex for bytes. Each column header shows the column's type as well as its name.
+
+The grid keeps its column widths, scroll position and cursor when you switch tabs or views.
+
+## Moving and selecting
+
+Click a cell to select it, or drag to select a range. Shift-click extends the selection. Click in the row gutter on the left to select whole rows.
+
+From the keyboard, with the grid focused (`Mod+J` moves focus between editor and grid):
+
+| Keys | What it does |
+| --- | --- |
+| Arrows | Move the cell cursor; with Shift, extend the selection |
+| `PageUp` / `PageDown` | Move a screen at a time |
+| `Mod+Up` / `Mod+Down` | First or last row |
+| `Home` / `End` | First or last column |
+| `Mod+A` | Select every cell |
+
+## Copying
+
+| Keys or menu item | Copies the selection as |
+| --- | --- |
+| `Mod+C`, **Copy** | Tab-separated values, as spreadsheets paste them |
+| `Mod+Shift+C`, **Copy with column names** | Tab-separated values with a header line |
+| **Copy as CSV** | CSV (RFC 4180) with a header line |
+| **Copy as JSON** | An array of objects, one per row, keyed by column name |
+| **Copy as INSERT statements** | One `INSERT` per row |
+
+Right-click the selection for these. `INSERT` statements name the tab's table when the tab was opened on a table; otherwise they say `table_name` for you to replace.
+
+The text is written in Rust from the stored rows, and a copy is limited to 64 MB.
+
+## The column menu
+
+Right-click a column header to open its menu. From the keyboard, it opens on the cursor's column with `Shift+F10`, the Menu key, or `Alt+ArrowDown` (which you can rebind).
+
+- **Sort ascending** and **Sort descending**, and **Back to the order rows arrived in**.
+- **Pin column to the left**, or **Unpin column**.
+- **Fit width to contents**.
+- **Hide column**, and **Show N hidden columns** when some are hidden.
+- **Copy column values** and **Copy column name**.
+
+### Sorting
+
+Clicking a header cycles its sort: ascending, descending, then the order the rows arrived in. Sorting happens in Rust on the rows already read, so it does not run the query again. Rows can be sorted once the statement has finished. A [capped](/docs/guides/running-queries) result sorts only the rows it holds.
+
+### Resizing and fitting
+
+Drag the border between two headers to resize a column. Double-click the border to fit the column to its contents, including the header's name and type.
+
+### Hidden columns
+
+When columns are hidden, a **N hidden** chip appears above the grid. Its menu lists each hidden column with **Show**, and **Show all** when there is more than one.
+
+## The inspector
+
+The inspector on the right shows the row under the grid cursor in full: every column with its type and value. JSON is pretty-printed, long values wrap, `NULL` and empty strings are marked as such, and you can select and copy the text.
+
+It follows the cursor as you move. Press `Space` (or **Show row in the inspector** in the cell menu) to show the row, which opens the inspector if it is hidden.
+
+Selecting an object in the navigator shows its details there instead: a connection's engine, host, user, mode and TLS mode, or a table's columns with their types, primary key, `not null` and defaults.
+
+## Editing
+
+When the result can be edited, an edit bar sits above the grid, and you can type over cells, set them to `NULL`, delete rows and add rows. See [Editing rows](/docs/guides/editing-rows).

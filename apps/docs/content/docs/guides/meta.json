@@ -1,0 +1,14 @@
+{
+  "title": "Guides",
+  "pages": [
+    "connections",
+    "import-from-dbeaver",
+    "running-queries",
+    "results-grid",
+    "finding-things",
+    "editing-rows",
+    "creating-objects",
+    "history-and-favourites",
+    "appearance-and-layout"
+  ]
+}

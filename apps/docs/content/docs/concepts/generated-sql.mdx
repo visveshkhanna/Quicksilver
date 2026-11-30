@@ -1,0 +1,58 @@
+---
+title: Generated SQL
+description: Why the UI never sends SQL for edits and creates, and how every generated statement is checked before it runs.
+---
+
+Some statements are written by Quicksilver rather than by you: row edits, the `WHERE` bar's query, and the statements that create databases, schemas and tables. They are held to stricter rules than your own SQL, because you did not type them.
+
+## Your SQL runs as written
+
+Quicksilver never rewrites what you type. It does not add a `LIMIT`: the [row cap](/docs/guides/running-queries) is applied while rows are read, and the results say when a result was capped. Sorting in the grid works on the rows already read, in Rust; it does not change your query.
+
+## The UI never sends SQL for an edit or a create
+
+The window is a web view. It never builds an `UPDATE`, `INSERT`, `DELETE` or `CREATE` and asks Rust to run it. Instead:
+
+- **For a row edit**, it sends which result, which row (by its place in the result) and which column, and the new value. Rust reads the original row from the stored result, works out the table and the columns that name the row from the catalog, and writes the statement.
+- **For a create**, it sends the design: names, columns, types, keys, indexes, checks. Rust writes the statements.
+
+So a bug or a hostile page in the UI cannot slip a different statement through the edit path.
+
+## Every statement passes a gate
+
+Each generated statement is parsed back into a syntax tree and checked by a gate for its path before it can be shown or run. A gate never trusts the generator: it is given what the catalog says and accepts only a statement of exactly the expected shape. If a gate refuses a statement, nothing runs and the error says why.
+
+### Edits
+
+One `UPDATE`, `INSERT` or `DELETE` on the table being edited, and nothing else:
+
+- Values are literals. No functions, subqueries, joins, `RETURNING`, `LIMIT` or `ON CONFLICT`.
+- Only columns the table has.
+- The `WHERE` is made of `column = literal` and `column IS NULL`, joined by `AND`, naming exactly the columns that identify the row, each once.
+- An `INSERT` adds one row.
+
+That shape is also what keeps out `DROP`, `TRUNCATE` and a `DELETE` of many rows by a condition.
+
+Then the statements run in one transaction, which is rolled back unless every statement changed exactly one row. See [Editing rows](/docs/guides/editing-rows).
+
+### The WHERE bar
+
+The filter on a table's tab builds `SELECT * FROM` that table, with your condition as its `WHERE` (or your `ORDER BY`, `LIMIT` or `OFFSET`). The gate accepts one `SELECT *` from that table alone, with no `WITH`, `INTO` or locking clause. The condition itself is yours. The query is written into the editor where you can read it, then run.
+
+### Creates
+
+- Names are always quoted, so any name works and none can end a statement.
+- Types, defaults and checks are your own SQL. A type may hold only the characters a type can have; a default or check cannot contain a semicolon or a comment.
+- Each statement must parse as exactly the one statement it was meant to be: a `CREATE DATABASE` or `CREATE SCHEMA` of exactly that name, a `CREATE TABLE` with exactly the columns designed (not `AS SELECT`), and `CREATE INDEX` statements on the new table.
+
+When you choose **Create** in the review, Rust generates the statements again from the same design and runs those, so what runs is what you reviewed.
+
+## You read it first
+
+Every generated statement that changes something is shown before it runs:
+
+- Row edits: the review that `Mod+S` opens.
+- Creates: the statement under the name as you type, the SQL beside the table designer, and the review.
+- The `WHERE` bar's query: in the editor.
+
+The generated statements are snapshot-tested for each dialect, so a change to what Quicksilver writes shows up in review of the code too.

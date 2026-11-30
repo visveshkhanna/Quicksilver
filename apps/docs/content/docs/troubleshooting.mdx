@@ -1,0 +1,112 @@
+---
+title: Troubleshooting
+description: What common messages mean and what to do about them.
+---
+
+## I am asked for a password again
+
+Quicksilver asks for a password when it has none to send. That happens when:
+
+- **No password is saved.** The connection's password source is **Saved**, but none was saved, for example a connection imported from DBeaver without its password. Tick **Save it (encrypted) for next time** in the prompt.
+- **The server refused the password.** You are asked again, with the server's reason. Saving a new password replaces the old one.
+- **The saved password could not be decrypted.** This happens when `passwords.key` was deleted or replaced: a new key is made, and passwords sealed under the old one cannot be read. Each is asked for once more.
+- **`passwords.json` could not be read.** It is renamed to `passwords.json.corrupt-<millis>` and a new one is started, so every saved password is asked for again.
+
+A password you type and that is accepted, but did not save, lasts until you quit, so you are not asked again in the same run.
+
+If the server rejects the login for a reason another password cannot fix, such as no `pg_hba.conf` entry for your host or a role that may not log in, Quicksilver reports the error instead of asking.
+
+## "closed" or "Reconnect and run"
+
+The server closed the connection: it restarted, an idle timeout or a proxy dropped it, or the network changed. Quicksilver forgets the dead session, and the next run connects afresh. The error offers **Reconnect and run** to do that now. Navigator and catalog reads retry by themselves.
+
+## The connection fails
+
+The error shows in the tab's results, with **Try again**. Common causes:
+
+- **Wrong host, port or database.** Use **Test** in the connection form to check the settings without saving.
+- **TLS.** With `verify-ca` or `verify-full`, the server's certificate must chain to the OS trust store or to the **Root certificate** you gave; `verify-full` also checks the host name. If the server does not offer TLS, every mode except `disable` and `prefer` fails. `allow` is always refused; use `prefer` or a stricter mode. See [Connections](/docs/guides/connections).
+- **It takes too long.** PostgreSQL connections give up after 15 seconds. Add `connect_timeout=30` to the URL to wait longer.
+- **"… connections are not supported yet".** The connection is for an engine this build has no driver for, such as MySQL imported from DBeaver. Only PostgreSQL and SQLite can connect today.
+- **SQLite: "… does not exist".** The file was moved or deleted. Edit the connection and choose the file again.
+
+### Password commands
+
+- **"was not found; give its full path if it is not on PATH".** An app started from the Dock or a launcher does not get your terminal's PATH. Quicksilver adds `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`, `/bin` and `~/.local/bin`; for anything else, give the full path, such as `/Users/me/bin/get-token`.
+- **"did not finish within 30 s".** The command waited too long, often for an interactive sign-in. Sign in from a terminal first, then connect.
+- **"failed (exit status …)"**. The message includes the start of what the command wrote to stderr.
+- **Shell syntax does not work.** The command runs without a shell. Pipes, `$VARIABLES` and `~` are passed through as text. Use `sh -c '…'` as the command if you need a shell.
+
+## Writes are refused
+
+On a [read-only connection](/docs/concepts/connection-modes), the database refuses writes:
+
+- PostgreSQL says, for example, `cannot execute INSERT in a read-only transaction`.
+- SQLite says `attempt to write a readonly database`.
+
+The grid says **Read only: this connection is read-only**, and the create items are disabled. To write, edit the connection and choose **Read-write** or **Full**.
+
+SQLite also refuses writes when the file, or the folder it is in, is not writable by you, even on a read-write connection. Check the file's permissions.
+
+## "Change the schema?" keeps asking
+
+The connection is read-write, and the script has a statement that may change the schema. That is what read-write mode does. If you want such scripts to run without asking on this connection, set its mode to **Full**.
+
+## The grid will not let me edit
+
+The edit bar says why after **Read only:**. Common reasons:
+
+- **a column is computed, not read from a table**: the query has an expression, such as `count(*)` or `a || b`.
+- **the result has columns from more than one table**: the query joins tables.
+- **the primary key column … is not in the result**: add it to the `SELECT`.
+- **… has no primary key, so rows are named by every value, and … is not in the result**: select every column, or add a primary key to the table.
+- **… cannot be compared to name a row**: a table without a primary key has a column, such as `json` or `xml`, that cannot be compared with `=`.
+
+Opening the table from the navigator or `Mod+P` selects `*`, which avoids most of these.
+
+## "would have changed N rows instead of one, so nothing was saved"
+
+A statement in the review would have changed no rows or more than one, so the transaction was rolled back. Either the row changed or was deleted since you read it, or, for a table without a primary key, two rows hold the same values. Run the query again to see the current rows. See [Editing rows](/docs/guides/editing-rows).
+
+## Results
+
+- **"Stopped at 100,000 rows".** Each statement keeps at most 100,000 rows. Choose **Run again without the limit** to read them all.
+- **"Rows can be sorted once the statement has finished."** Wait for the run to finish, or cancel it with `Mod+.`.
+- **"A query is already running in this tab."** One run at a time per tab. Cancel it, or open another tab with `Mod+T`.
+
+## `Mod+P` does not find a table
+
+- Databases are read in the background; the switcher's footer counts them while it works.
+- A database read in the last hour is not read again. To read a connection's databases again, right-click it in the navigator and choose **Refresh**; the next search reads them all.
+- Only the front tab's connection and connected connections are read. Connect to the other one first.
+- A database you may not open is skipped.
+
+## A message about a file in the status bar
+
+- **"… could not be read; it was kept as …".** `profiles.json` or `state.db` was damaged. It was renamed and a fresh one started. The renamed file is kept for you, or for a bug report.
+- **"… is from a newer Quicksilver; changes are not saved to it."** You ran an older version after a newer one. Your connections are read, but this version does not save over the file. Run the newer version again. For `state.db`, this run keeps its state in memory only.
+
+## Quicksilver does not start
+
+If `passwords.key` exists but does not hold a key (for example, it was edited or truncated), Quicksilver cannot open the password store and quits at start. Move `passwords.key` and `passwords.json` aside; saved passwords are then asked for again.
+
+## Resetting
+
+To start over, quit Quicksilver and move files out of the [data directory](/docs/concepts/where-data-lives). Move them rather than delete them, so you can put them back.
+
+| Move aside | What you lose |
+| --- | --- |
+| `state.db` | History, favourites, open tabs and their text, panel layout, theme, shortcut changes and the catalog cache |
+| `profiles.json` | Saved connections, with their folders and colours |
+| `passwords.json` and `passwords.key` | Saved passwords (always move both) |
+
+For example, on macOS:
+
+```sh
+cd ~/Library/Application\ Support/dev.visvesh.quicksilver
+mv state.db state.db.old
+```
+
+If you see `state.db-wal` or `state.db-shm` beside `state.db`, move them too.
+
+A development build keeps its files in the `dev` folder inside the data directory; reset it the same way there.

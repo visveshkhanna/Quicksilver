@@ -1,0 +1,84 @@
+---
+title: Running queries
+description: Write SQL in the editor, run one statement or a whole script, cancel, explain and format.
+---
+
+Each query tab is bound to a connection and a database, shown in the toolbar above the editor. Click it, or press `Mod+K`, to point the tab somewhere else. See [Finding things](/docs/guides/finding-things).
+
+## The editor
+
+The editor is CodeMirror with SQL highlighting for the tab's engine.
+
+- **Completion knows the schema.** It offers columns after `alias.`, tables after `FROM` and `JOIN`, and whole `JOIN … ON` conditions built from foreign keys.
+- `Mod+F` finds in the editor and `Mod+/` comments lines.
+- `Mod+J` moves focus between the editor and the results grid.
+
+A tab's text is saved as you type and restored on the next launch, along with the tab itself.
+
+## Run
+
+| Keys | What runs |
+| --- | --- |
+| `Mod+Enter` | The selection, or, with nothing selected, the statement under the cursor |
+| `Mod+Shift+Enter` | Everything in the editor |
+
+The **Run** and **Run all** buttons in the toolbar do the same. When `Mod+Enter` picks the statement under the cursor, that statement flashes, so you can see what ran. If there is nothing to run, the status bar says so.
+
+Quicksilver finds statement boundaries itself, with the engine's rules for quotes, comments and dollar-quoted bodies, so a `;` inside a string does not split a statement.
+
+Only one run at a time can go in a tab. Every run is recorded in the [history](/docs/guides/history-and-favourites).
+
+## Several statements
+
+When you run a script with several statements:
+
+- They run one after another, each on its own. Quicksilver does not wrap them in a transaction; write `BEGIN` and `COMMIT` yourself if you want one.
+- Each statement that returns rows gets its own result tab, named **Statement 1**, **Statement 2** and so on. While the run goes, the newest result is shown.
+- The run stops at the first error. The error names the statement it came from.
+
+A statement that does not return rows shows how many rows it affected.
+
+## The row cap
+
+Quicksilver never rewrites your SQL and never adds a `LIMIT`. Instead, it stops reading a statement's rows after **100,000**, cancels the rest on the server, and says **Stopped at 100,000 rows** beside the result.
+
+Choose **Run again without the limit** to run the same script with no cap. Rows stay in Rust and the grid fetches only what is on screen, so large results are fine: results over 64 MB of text spill to a temporary file, which the OS deletes when the result closes or the app exits.
+
+## Cancel
+
+Press `Mod+.`, or **Cancel** in the toolbar while a query runs. For PostgreSQL, Quicksilver sends the server a cancel request; for SQLite, it interrupts the statement. The results say **Cancelled.**
+
+## Schema changes on read-write connections
+
+On a [read-write connection](/docs/concepts/connection-modes), a script with a statement that may change the schema (`CREATE`, `ALTER`, `DROP`, `TRUNCATE`, `GRANT`, `DO`, `CALL` and the like) does not run straight away. A dialog lists those statements and asks. **Run the script** runs it; **Don't run** keeps the results you had.
+
+A connection in full mode runs them without asking. A read-only connection lets the database refuse any write.
+
+## Errors
+
+When a statement fails, the error shows above the results with the server's code and detail. Where the server gives a position, it is underlined in the editor. The underline goes away once you edit the text.
+
+Errors can be selected and copied with **Copy**. When the connection failed or was closed by the server, the error offers **Try again** or **Reconnect and run**.
+
+## Explain
+
+Press `Mod+E`, or **Explain** in the toolbar, to see the plan for the selection or the statement under the cursor. The statement is not run. The plan shows as a tree in a **Plan** tab beside **Results**, with each step's cost where the engine reports one (PostgreSQL does; SQLite's query plan has no costs). **Copy as text** copies the plan.
+
+## Format
+
+Press `Mod+Shift+F` to format the selection, or everything when nothing is selected, in the tab's SQL dialect. Formatting happens only when you ask, and it is one undo step.
+
+## Tables and the WHERE bar
+
+Opening a table or view from the navigator or `Mod+P` opens a tab with its rows already shown. If a tab for it is open, Quicksilver goes back to that one.
+
+A table's tab has a **WHERE** bar above the editor. Type a condition and press Enter: the query is built in Rust, checked, written into the editor where you can read it, and run. The bar also takes a clause of its own, starting with `ORDER BY`, `LIMIT` or `OFFSET`. Esc clears the filter and runs the plain query again.
+
+```sql
+country = 'DE' AND created_at > now() - interval '30 days'
+ORDER BY created_at DESC
+```
+
+## Unsaved row changes
+
+If a tab has unsaved [row edits](/docs/guides/editing-rows), running a query, filtering, switching database or closing the tab asks first, since it would throw the changes away.

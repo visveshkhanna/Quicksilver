@@ -1,0 +1,84 @@
+---
+title: Finding things
+description: Get to a connection, database, table or command with the navigator and the switchers.
+---
+
+There are four ways to get somewhere: the navigator, its filter, and three keyboard switchers.
+
+| Keys | Opens |
+| --- | --- |
+| `Mod+K` | Switch database |
+| `Mod+P` | Go to a table, view or function |
+| `Mod+Shift+P` | The command palette |
+| `Mod+Shift+E` | The navigator filter |
+
+In every switcher, type to filter, move with the arrow keys, press Enter to pick, and Esc to close. One switcher's keys open another in its place.
+
+## The navigator
+
+The navigator on the left lists every connection, grouped by [project folder](/docs/guides/connections). It expands lazily, reading from the database only when you open a level: connections, databases, schemas, then tables, views, functions, sequences, and a table's columns.
+
+With the navigator focused:
+
+| Keys | What it does |
+| --- | --- |
+| `ArrowUp` / `ArrowDown` | Move up or down a row |
+| `ArrowRight` / `ArrowLeft` | Expand or collapse |
+| `Enter` | Open a table or view; expand anything else |
+| `Mod+Enter` | Open a query on a connection, database or schema |
+
+Right-click anything for its menu. Connections, databases and schemas offer **New query here**, create items and **Copy name**. Tables, views, functions and sequences offer **Copy name**, **Copy qualified name** and **Copy DDL**; tables and views also **Open**. **Refresh** reads a level again.
+
+`Mod+B`, or the button in the title bar, shows and hides the navigator.
+
+## The navigator filter
+
+Press `Mod+Shift+E` to focus the filter at the top of the navigator, and type. It keeps connections, databases, schemas and objects whose names match.
+
+The filter searches the tables of every database on each connected connection, not only the databases you have opened. The databases are read in the background, two at a time, each over a short-lived connection that is closed once read, so this never waits behind a running query. Results show up as they arrive, and the navigator says **Reading tables from every database…** while it works. A database read in the last hour is not read again; **Refresh** on a connection makes the next search read all of its databases again.
+
+The names are cached in `state.db`, so they are there on the next launch too, and `Mod+K` and `Mod+P` search them before you connect.
+
+## Switch database: `Mod+K`
+
+`Mod+K` lists every connection and database Quicksilver knows of, most recently used first, with each connection's colour. Type to fuzzy-search.
+
+- `Enter` points the current tab at the pick.
+- `Mod+Enter` opens a new tab on it instead.
+
+The pick is shown in the navigator, opened down to it and highlighted. The switcher never reopens a hidden navigator or clears its filter.
+
+The title bar and the tab's toolbar show the current connection and database; clicking the toolbar's name opens this switcher too.
+
+## Go to object: `Mod+P`
+
+`Mod+P` finds a table, view or function in any database on the front tab's connection and on any other connected one. Each result shows `schema.name`, and the connection, database and kind beside it.
+
+Results are ranked by how well your query names the object. A better tier always wins:
+
+1. The exact name: `orders` finds `orders`.
+2. The start of the name: `ord` finds `orders`.
+3. The start of a word in the name: `ord` finds `recent_orders` (and `recentOrders`).
+4. Anywhere in the name: `rder` finds `orders`.
+5. The name's letters in order: `ordr` finds `orders`.
+6. The letters of `schema.name` in order: `slsord` finds `sales.orders`.
+
+Within a tier, objects in the front tab's database come first, then tables before views, then shorter names, then the alphabet. The matched letters are highlighted.
+
+Type a dot to narrow by schema: `sales.ord` keeps objects in a schema starting with `sales` (or matching it fuzzily) and ranks the part after the dot as above.
+
+Press Enter to open a table or view in its own tab, with its rows shown, or go back to its tab if one is open. A function is selected so its details show in the inspector. Either way it is shown in the navigator.
+
+While databases are still being read, the footer counts them: **Reading tables: 3 of 12 databases…**.
+
+## Command palette: `Mod+Shift+P`
+
+The palette lists every command that can run right now, with its shortcut. It includes commands with no default shortcut, such as:
+
+- **Import connections from DBeaver**
+- **New database…**, **New schema…** and **New table…**
+- **Add the query to favourites** and **Clear history…**
+- **Appearance: match the system**, **Appearance: light** and **Appearance: dark**
+- **Discard the unsaved changes to the rows**
+- **Disconnect this tab's connection**
+- **Reload the database list for switching**

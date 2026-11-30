@@ -1,0 +1,80 @@
+---
+title: Quick start
+description: Make a first connection, run a first query and edit a row.
+---
+
+import { Step, Steps } from 'fumadocs-ui/components/steps';
+
+This walks through one session: connect to PostgreSQL, run a query, open a table and change a value in it. It uses the development database from the repository, but any PostgreSQL database you can write to works the same way.
+
+Shortcuts are written with `Mod`, which is Cmd on macOS and Ctrl on Windows and Linux.
+
+<Steps>
+<Step>
+
+### Add a connection
+
+On first launch the navigator is empty and offers **New connection**, **Paste a URL** and, if DBeaver has saved connections on this machine, an import from DBeaver.
+
+Choose **Paste a URL** and paste:
+
+```text
+postgresql://quicksilver:quicksilver@127.0.0.1:15432/quicksilver_dev
+```
+
+The fields below the URL fill in: engine, host, port, user, database, and the password, which will be saved encrypted. The name follows the URL until you type one.
+
+Press **Test** to check that it connects, then **Save**.
+
+</Step>
+<Step>
+
+### Run a query
+
+Saving shows the connection in the navigator and opens a query tab on it. The title bar shows the tab's connection and database.
+
+Type a query in the editor:
+
+```sql
+SELECT id, email, country FROM sales.accounts ORDER BY id;
+```
+
+Press `Mod+Enter`. It runs the selection, or, with nothing selected, the statement under the cursor, which flashes so you can see what ran. The rows appear in the grid below, with the row count and time beside the result tabs.
+
+To run every statement in the editor, press `Mod+Shift+Enter`.
+
+</Step>
+<Step>
+
+### Open a table
+
+Press `Mod+P`, type `acc`, and pick `sales.accounts`. The table opens in its own tab with its rows already shown, and the navigator expands down to it.
+
+A table's tab has a `WHERE` bar above the editor. Type `country = 'DE'` and press Enter to filter, or Esc to clear it.
+
+</Step>
+<Step>
+
+### Change a value
+
+Above the grid, the edit bar says **Editable · rows named by primary key**. Move to a `name` cell with the arrow keys and start typing, or press `Enter`, `F2` or double-click to edit what is there. Press `Enter` to keep the value.
+
+The change goes into a draft. The edit bar counts unsaved changes, and the tab shows a dot.
+
+</Step>
+<Step>
+
+### Review and save
+
+Press `Mod+S`. The review lists the exact `UPDATE` that will run. Each change has an **Undo** button if you want to take it out.
+
+Choose **Save in one transaction**. If any statement would change anything other than exactly one row, the whole transaction is undone and nothing is saved. When the query only reads, it runs again so you see the saved rows.
+
+</Step>
+</Steps>
+
+## Next
+
+- Learn the [results grid](/docs/guides/results-grid): selection, copying, sorting, pinning and the inspector.
+- Read how [editing rows](/docs/guides/editing-rows) works, including adding and deleting rows.
+- Set the connection's [mode](/docs/concepts/connection-modes) to read-only for databases you should not change.

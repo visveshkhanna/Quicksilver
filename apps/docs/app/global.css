@@ -1,0 +1,186 @@
+@import 'tailwindcss';
+@import 'fumadocs-ui/css/neutral.css';
+@import 'fumadocs-ui/css/preset.css';
+
+@theme {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
+  /* The app's own accent (apps/desktop/src/styles.css). */
+  --color-qs-accent: #3b6cf6;
+  --color-qs-silver: #c9cfdb;
+}
+
+html {
+  scrollbar-gutter: stable;
+}
+
+html > body[data-scroll-locked] {
+  margin-right: 0px !important;
+  --removed-body-scroll-bar-size: 0px !important;
+}
+
+/* Cool, slightly blue greys: the colour of the app's own panels. */
+:root {
+  --color-fd-background: oklch(0.985 0.003 260);
+  --color-fd-card: oklch(0.97 0.004 260);
+  --color-fd-muted: oklch(0.965 0.004 260);
+  --color-fd-secondary: oklch(0.95 0.005 260);
+  --color-fd-popover: oklch(0.99 0.002 260);
+  --color-fd-border: oklch(0.88 0.008 260 / 0.7);
+  --color-fd-primary: oklch(0.55 0.2 264);
+  --color-fd-primary-foreground: #fff;
+  --color-fd-ring: oklch(0.55 0.2 264 / 0.6);
+  --qs-chrome: linear-gradient(100deg, #1b1f27 0%, #3b6cf6 30%, #1b1f27 48%, #7b8aa8 64%, #1b1f27 82%);
+  --qs-glow: oklch(0.62 0.19 264 / 0.18);
+  /* Mercury, lit for a light page: bright metal with cool shadows. */
+  --m1: #ffffff;
+  --m2: #dfe3ec;
+  --m3: #9ba4b7;
+  --m4: #f1f3f8;
+  --m5: #6f788b;
+}
+.dark {
+  --color-qs-accent: #6b93ff;
+  --color-fd-background: oklch(0.145 0.008 264);
+  --color-fd-card: oklch(0.18 0.01 264);
+  --color-fd-muted: oklch(0.2 0.01 264);
+  --color-fd-secondary: oklch(0.21 0.01 264);
+  --color-fd-popover: oklch(0.19 0.01 264);
+  --color-fd-border: oklch(0.32 0.012 264 / 0.55);
+  --color-fd-primary: oklch(0.7 0.15 264);
+  --color-fd-primary-foreground: oklch(0.16 0.02 264);
+  --color-fd-ring: oklch(0.7 0.15 264 / 0.6);
+  --qs-chrome: linear-gradient(100deg, #ffffff 0%, #9db5ff 26%, #ffffff 46%, #8e9ab8 64%, #f3f5fa 82%);
+  --qs-glow: oklch(0.62 0.19 264 / 0.28);
+  /* Mercury at night: dark metal, a hard highlight, a blue sky reflected. */
+  --m1: #f4f6fb;
+  --m2: #4b5468;
+  --m3: #161a23;
+  --m4: #8fa3d6;
+  --m5: #0d1016;
+}
+
+code,
+kbd,
+pre {
+  font-family: var(--font-mono);
+}
+
+/* Words cast in polished metal, with a light that slides across. */
+.chrome-text {
+  background: var(--qs-chrome);
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: sheen 9s ease-in-out infinite;
+}
+@keyframes sheen {
+  0%,
+  100% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+}
+
+/* The liquid behind the hero: blobs that merge like mercury. */
+.mercury-blob {
+  animation: drift var(--drift, 18s) ease-in-out infinite alternate;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+@keyframes drift {
+  0% {
+    transform: translate(0, 0) scale(1);
+  }
+  50% {
+    transform: translate(var(--dx, 40px), var(--dy, -30px)) scale(var(--s, 1.08));
+  }
+  100% {
+    transform: translate(calc(var(--dx, 40px) * -0.6), calc(var(--dy, -30px) * -0.8)) scale(0.96);
+  }
+}
+
+/* A faint grid behind the hero, fading out downwards. */
+.hero-grid {
+  background-image:
+    linear-gradient(to right, var(--color-fd-border) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--color-fd-border) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(ellipse 70% 60% at 50% 0%, black 30%, transparent 75%);
+}
+
+/* The product shot: a window tipped back, settling as you scroll to it. */
+.window-tilt {
+  transform: perspective(2400px) rotateX(14deg) scale(0.96);
+  transform-origin: 50% 0%;
+  transition: transform 1.2s cubic-bezier(0.2, 0.7, 0.1, 1);
+}
+.window-tilt[data-settled='true'] {
+  transform: perspective(2400px) rotateX(0deg) scale(1);
+}
+
+/* Keycaps, as on a real keyboard. */
+.keycap {
+  display: inline-flex;
+  min-width: 1.75em;
+  height: 1.75em;
+  align-items: center;
+  justify-content: center;
+  padding: 0 0.4em;
+  border-radius: 0.35em;
+  border: 1px solid var(--color-fd-border);
+  border-bottom-width: 2px;
+  background: var(--color-fd-card);
+  color: var(--color-fd-foreground);
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: none;
+}
+.prose kbd.keycap {
+  margin: 0;
+}
+
+/* The bead of light running along the safety diagram's wire. */
+.wire-run {
+  animation: run 6s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+@keyframes run {
+  from {
+    left: 0%;
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  92% {
+    opacity: 1;
+  }
+  to {
+    left: 100%;
+    opacity: 0;
+  }
+}
+
+/* Shortcut tables show one platform's keys; the reader picks which. */
+html:not([data-keys='other']) .keys-other,
+html[data-keys='other'] .keys-mac {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chrome-text,
+  .mercury-blob,
+  .wire-run {
+    animation: none;
+  }
+  .window-tilt {
+    transform: none;
+    transition: none;
+  }
+}

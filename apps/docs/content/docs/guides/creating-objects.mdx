@@ -1,0 +1,80 @@
+---
+title: Creating objects
+description: Create databases, schemas and tables, and review the statements before they run.
+---
+
+Quicksilver can create a database, a schema or a table for you. You fill in names and a design; Rust writes the statements, checks them, and shows them to you before anything runs.
+
+## Where to start
+
+- Right-click a connection, database or schema in the navigator. The menu offers what the engine has: **New database…** (or **New database file…** for SQLite), **New schema…** and **New table…**.
+- Or the command palette (`Mod+Shift+P`), which creates them on the front tab's connection and database.
+
+On a [read-only connection](/docs/concepts/connection-modes) the navigator items are disabled and marked **(read-only)**, the palette leaves them out, and Rust refuses the create anyway.
+
+| Engine | Databases | Schemas | Tables |
+| --- | --- | --- | --- |
+| PostgreSQL | Yes | Yes | Yes |
+| SQLite | A new file | No | Yes |
+
+## New database or schema
+
+The dialog asks for a name and shows the statement as you type it, for example:
+
+```sql
+CREATE SCHEMA "reporting";
+```
+
+Names are always quoted, so any name works, including spaces and capitals. If the name cannot be used, the dialog says why in place of the statement.
+
+**Review…** opens the review. **Create** runs it. The new database or schema is shown in the navigator.
+
+### SQLite: a new database file
+
+SQLite has no `CREATE DATABASE`: a database is a file. **New database file…** asks where to save it (as `.db`, `.sqlite` or `.sqlite3`), creates an empty file, and saves it as a new connection beside the one you asked from, with the same folder and colour, in read-write mode. It refuses to overwrite a file that exists.
+
+## New table
+
+**New table…** opens a table designer in a tab of its own. Name the table at the top; on PostgreSQL, pick its schema beside the name.
+
+The designer has four sections:
+
+- **Columns**: name, type (as the engine spells it, such as `text` or `numeric(10, 2)`), **not null**, **primary key**, and a default (an SQL expression, such as `0` or `now()`). Several columns marked primary key make a composite key. `Alt+Up` and `Alt+Down` in a column's name move the column.
+- **Indexes**: the columns, in order, and **Unique**. An index without a name is named after the table and columns, such as `orders_customer_id_idx` (or `_key` when unique).
+- **Foreign keys**: a column, the table it refers to (picked from the database's tables), the referred column (its primary key unless you pick another), and what happens on delete: **No action**, **Cascade**, **Set NULL** or **Restrict**.
+- **Checks**: a condition, such as `price >= 0`, and an optional name.
+
+The SQL is shown beside the design as it changes. If something is missing or wrong, such as two columns with one name or an index on a column that does not exist, a note above the SQL says what.
+
+```sql
+CREATE TABLE "sales"."orders" (
+  "id" bigint NOT NULL,
+  "customer_id" bigint NOT NULL,
+  "total" numeric(10, 2) DEFAULT 0,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "orders_customer_fk" FOREIGN KEY ("customer_id") REFERENCES "sales"."customers" ("id") ON DELETE CASCADE,
+  CHECK (total >= 0)
+);
+
+CREATE INDEX "orders_customer_id_idx" ON "sales"."orders" ("customer_id");
+```
+
+Press `Mod+S`, or **Review and create**, to review the statements. After **Create**, the designer says **Created**, the table is shown in the navigator, and **Open table** opens it in place of the designer.
+
+Types, defaults and checks are your own SQL. A type may hold only the characters a type can have, and a default or check cannot contain a semicolon or a comment.
+
+## The review
+
+Every create goes through a review that lists the exact statements, numbered. Nothing runs until you choose **Create**. **Back** returns without running anything.
+
+When you choose **Create**, Rust generates the statements again from the same design and runs those, so what runs is what you reviewed.
+
+## Transactions
+
+A table's statements (the `CREATE TABLE` and its indexes) run in one transaction where the engine can undo schema changes. PostgreSQL and SQLite both can, so if one statement fails, none of them stays. The review and the designer say so.
+
+For an engine that cannot undo schema changes, the review warns that if a later statement fails, the earlier ones stay. No engine Quicksilver connects to today is like that.
+
+A database is never created inside a transaction, since PostgreSQL refuses `CREATE DATABASE` in one.
+
+See [Generated SQL](/docs/concepts/generated-sql) for how each statement is checked.

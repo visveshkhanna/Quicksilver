@@ -1,0 +1,46 @@
+---
+title: Introduction
+description: What Quicksilver is, what it does well today, and what is not there yet.
+---
+
+Quicksilver is a desktop database client for macOS, Windows and Linux. It has a DBeaver-style layout (a navigator on the left, query tabs in the middle, an inspector on the right) and is built to be driven from the keyboard.
+
+It is a Tauri 2 app. The database work happens in Rust; the window is a React UI in the system webview.
+
+<Callout type="warn">
+  Quicksilver is in early development and has no published release yet. See [Installation](/docs/installation) to build it from source.
+</Callout>
+
+## What it connects to
+
+Today, **PostgreSQL** and **SQLite**. Connections imported from DBeaver for servers that speak the PostgreSQL protocol, such as Redshift, use the PostgreSQL driver.
+
+MySQL, MariaDB, DuckDB, SQL Server, ClickHouse, MongoDB, Redis (and Valkey), Snowflake and Turso are planned. They have no driver yet, so you cannot connect to them. The [engines page](/docs/reference/engines) lists each one and whether it is available.
+
+## What it does well
+
+- **Large results stay fast.** Rows stay in Rust and the grid fetches only what is on screen, so a million rows cost what the screen shows. Results over 64 MB of text spill to a temporary file.
+- **Your SQL runs as written.** Quicksilver never adds a `LIMIT`. It stops reading after 100,000 rows per statement, says so, and offers to run again without the limit.
+- **Edits you can read first.** When you edit rows or create a table, you see the exact statements before anything runs. Rust writes every statement and checks it against the table's catalog. Row edits save in one transaction that is undone unless every statement changed exactly one row.
+- **Connection modes that mean something.** A read-only connection is enforced by the database connection itself. A read-write connection asks before a script that may change the schema.
+- **Keyboard first.** `Mod+K` switches database, `Mod+P` goes to a table, `Mod+Shift+P` lists every command, and every shortcut can be rebound.
+- **Passwords without OS prompts.** Saved passwords are encrypted with AES-256-GCM in a file only you can read, or come from a command such as `aws rds generate-db-auth-token`.
+- **Bring your DBeaver connections.** Folders, saved passwords and colours come across.
+- **No telemetry.**
+
+## What is not there yet
+
+- Drivers for any engine other than PostgreSQL and SQLite.
+- SSH tunnels. A DBeaver connection that uses one is imported without it.
+- Exporting results to a file. You can copy cells as TSV, CSV, JSON or `INSERT` statements.
+- Altering or dropping existing tables from the UI. You can create databases, schemas and tables, and run any SQL you write yourself.
+- Published installers and automatic updates.
+
+## Where to go next
+
+<Cards>
+  <Card title="Installation" href="/docs/installation" description="Build Quicksilver from source." />
+  <Card title="Quick start" href="/docs/quick-start" description="From a first connection to editing a row." />
+  <Card title="Connections" href="/docs/guides/connections" description="The connection form, URLs, TLS and passwords." />
+  <Card title="Keyboard shortcuts" href="/docs/reference/shortcuts" description="Every default binding." />
+</Cards>
