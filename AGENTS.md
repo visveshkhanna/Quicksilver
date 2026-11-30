@@ -98,7 +98,9 @@ changelog (from `CHANGELOG.md`), keyboard shortcuts (from
 `apps/desktop/src/keymap/keymap.ts`) and engines (from
 `apps/desktop/src/ipc/generated/engines.json`). The home page screenshots in
 `public/screens` are taken from the browser preview of the app, in both
-themes. Cloudflare Workers Builds deploys on every push to `main`.
+themes. Cloudflare Workers Builds deploys on every push to `main`; the
+build installs the site's own npm dependencies first when they are missing
+(`scripts/ensure-deps.mjs`), since Cloudflare installs only the pnpm workspace.
 
 ## Development databases
 

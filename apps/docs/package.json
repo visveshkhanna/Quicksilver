@@ -4,11 +4,11 @@
   "private": true,
   "scripts": {
     "dev": "node scripts/sync.mjs && next dev",
-    "build": "node scripts/sync.mjs && next build",
+    "build": "node scripts/ensure-deps.mjs && node scripts/sync.mjs && next build",
     "check-links": "node scripts/check-links.mjs",
     "types:check": "node scripts/sync.mjs && next typegen && tsc --noEmit",
     "preview": "wrangler dev",
-    "deploy": "wrangler deploy"
+    "deploy": "node scripts/ensure-deps.mjs && wrangler deploy"
   },
   "dependencies": {
     "cn": "^0.5.2",
