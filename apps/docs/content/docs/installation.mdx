@@ -5,21 +5,15 @@ description: How to install Quicksilver, open it the first time, keep it up to d
 
 import { Tab, Tabs } from 'fumadocs-ui/components/tabs';
 
-<Callout type="warn">
-  There are no published binaries yet. To use Quicksilver today, build it from source.
-</Callout>
+<Downloads />
 
-## How releases will work
-
-Releases will be published on [GitHub](https://github.com/visveshkhanna/Quicksilver/releases). Each one is built by a workflow when a version tag such as `v0.1.0` is pushed. The release is drafted first, every platform builds into it, and it is published only when all of them succeed.
-
-Each release will carry installers for:
+Releases are published on [GitHub](https://github.com/visveshkhanna/Quicksilver/releases). Each one carries installers for:
 
 - **macOS**: one universal build for Apple silicon and Intel, as a `.dmg`. It needs macOS 11 or later.
-- **Linux**: x64 and arm64, as `.deb`, `.rpm` and AppImage. They are built on Ubuntu 22.04, so they also run on older distributions.
-- **Windows**: x64, as `.msi` and an `.exe` installer.
+- **Windows**: x64, as an `.exe` installer and an `.msi`.
+- **Linux**: x64 and arm64, as AppImage, `.deb` and `.rpm`. They are built on Ubuntu 22.04, so they also run on older distributions.
 
-Each file gets a build provenance attestation from GitHub.
+Each release is built by a workflow from a version tag, drafted first, and published only when every platform has built. Each file gets a build provenance attestation from GitHub.
 
 ## Opening it the first time
 

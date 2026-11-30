@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
+import { DownloadButton } from '@/components/download';
 import { AgentDemo } from '@/components/home/agent-demo';
 import { Mercury } from '@/components/home/mercury';
 import { PaletteDemo } from '@/components/home/palette-demo';
@@ -103,9 +104,10 @@ function Hero() {
         </h1>
         <p className="mt-6 max-w-2xl text-lg text-balance text-fd-muted-foreground">{description}</p>
         <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
+          <DownloadButton />
           <Link
-            href="/docs"
-            className="inline-flex items-center gap-2 rounded-full bg-fd-primary px-5 py-2.5 font-medium text-fd-primary-foreground shadow-lg shadow-fd-primary/25 transition hover:brightness-110"
+            href="/docs/quick-start"
+            className="inline-flex items-center gap-2 rounded-full border bg-fd-background/70 px-5 py-2.5 font-medium backdrop-blur transition-colors hover:bg-fd-accent"
           >
             Get started <ArrowRight className="size-4" />
           </Link>
@@ -469,11 +471,12 @@ function Closing() {
           Free and open source under Apache-2.0, for macOS, Windows and Linux.
         </p>
         <div className="relative mt-8 flex flex-wrap justify-center gap-3">
+          <DownloadButton />
           <Link
             href="/docs/installation"
-            className="inline-flex items-center gap-2 rounded-full bg-fd-primary px-5 py-2.5 font-medium text-fd-primary-foreground shadow-lg shadow-fd-primary/25 transition hover:brightness-110"
+            className="inline-flex items-center gap-2 rounded-full border bg-fd-background/70 px-5 py-2.5 font-medium backdrop-blur transition-colors hover:bg-fd-accent"
           >
-            Install Quicksilver <ArrowRight className="size-4" />
+            All downloads
           </Link>
           <Link
             href="/docs/quick-start"

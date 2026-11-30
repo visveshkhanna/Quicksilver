@@ -3196,7 +3196,7 @@ checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
 
 [[package]]
 name = "qs-core"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "percent-encoding",
  "serde",
@@ -3208,7 +3208,7 @@ dependencies = [
 
 [[package]]
 name = "qs-drivers"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "futures-util",
  "qs-core",
@@ -3227,7 +3227,7 @@ dependencies = [
 
 [[package]]
 name = "qs-io"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "aes 0.9.2",
  "cbc",
@@ -3241,7 +3241,7 @@ dependencies = [
 
 [[package]]
 name = "qs-mcp"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "axum",
  "qs-core",
@@ -3263,7 +3263,7 @@ dependencies = [
 
 [[package]]
 name = "qs-net"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "qs-core",
  "rustls",
@@ -3274,7 +3274,7 @@ dependencies = [
 
 [[package]]
 name = "qs-service"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "qs-core",
  "qs-drivers",
@@ -3292,7 +3292,7 @@ dependencies = [
 
 [[package]]
 name = "qs-sql"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "insta",
  "qs-core",
@@ -3303,7 +3303,7 @@ dependencies = [
 
 [[package]]
 name = "qs-store"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "aes-gcm",
  "getrandom 0.3.4",
@@ -3344,7 +3344,7 @@ dependencies = [
 
 [[package]]
 name = "quicksilver"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "getrandom 0.3.4",
  "qs-core",

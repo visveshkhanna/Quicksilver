@@ -4,7 +4,7 @@ export const appName = 'Quicksilver';
 export const siteUrl = 'https://quicksilver.visvesh.dev';
 export const tagline = 'The database client that keeps up with your keyboard.';
 export const description =
-  'Quicksilver is a fast, native database client for PostgreSQL and SQLite: a million rows that scroll like ten, every action on a key, and every change it writes shown to you before it runs.';
+  'Quicksilver is a fast, native database client for PostgreSQL and SQLite: a million rows that scroll like ten, every action on a key, every change it writes shown to you before it runs, and AI agents that work through it in plain sight.';
 export const docsRoute = '/docs';
 export const docsImageRoute = '/og/docs';
 export const docsContentRoute = '/llms.mdx/docs';

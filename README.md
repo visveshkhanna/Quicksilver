@@ -1,14 +1,31 @@
 # Quicksilver
 
-A fast, cross-platform, multi-engine database client, with a DBeaver-style
-layout and keyboard-first navigation.
+A fast, keyboard-first database client for PostgreSQL and SQLite, on macOS,
+Windows and Linux, that AI agents can use too, with you in control.
 
-> Early development. See [CHANGELOG.md](CHANGELOG.md) for what has shipped.
+**[Download](https://github.com/visveshkhanna/Quicksilver/releases/latest)** ·
+**[Website and docs](https://quicksilver.visvesh.dev)** ·
+[Changelog](CHANGELOG.md)
 
-## Planned engines
+- **A million rows that scroll like ten.** A canvas grid pages rows from Rust.
+- **Every action on a key.** Switch database, find any table in any database,
+  run any command, all from the keyboard; every shortcut rebindable.
+- **Nothing changes until you have read it.** Edits collect in a draft; Rust
+  writes every statement, checks it, shows it to you, and runs it in one
+  transaction.
+- **AI agents over MCP.** Claude Code, Cursor and other agents query your
+  databases through Quicksilver: read-only unless you approve a change, and
+  every query they run shows up live in the app.
 
-PostgreSQL, MySQL, MariaDB, SQLite, DuckDB, SQL Server, ClickHouse, MongoDB,
-Redis (and Valkey), Snowflake and Turso.
+Builds are not code-signed yet; see
+[Installation](https://quicksilver.visvesh.dev/docs/installation) for opening
+them the first time.
+
+## Engines
+
+PostgreSQL (and servers that speak its protocol, such as Redshift) and SQLite
+today. Planned: MySQL, MariaDB, DuckDB, SQL Server, ClickHouse, MongoDB, Redis
+(and Valkey), Snowflake and Turso.
 
 ## Building from source
 
