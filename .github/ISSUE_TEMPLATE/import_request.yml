@@ -1,0 +1,24 @@
+name: Import from another client
+description: Ask Quicksilver to import connections from a client it cannot read yet
+labels: ["import"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Quicksilver imports DBeaver's connections, folders and saved passwords today. Each client is a source in `crates/qs-io/src/import.rs`; see [CONTRIBUTING.md](https://github.com/visveshkhanna/Quicksilver/blob/main/CONTRIBUTING.md#adding-an-import-source) to add one yourself.
+
+  - type: input
+    id: client
+    attributes:
+      label: Client
+      placeholder: DataGrip 2026.1, TablePlus 6, pgAdmin 4
+    validations:
+      required: true
+
+  - type: textarea
+    id: files
+    attributes:
+      label: Where it keeps connections
+      description: The files or folders, per OS, if you know them. Never attach a real file with passwords in it.
+    validations:
+      required: false

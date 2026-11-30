@@ -1,0 +1,32 @@
+name: Database engine request
+description: Ask for a database Quicksilver cannot connect to yet
+labels: ["engine"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Quicksilver connects to PostgreSQL (and servers that speak its protocol) and SQLite today; the [planned engines](https://quicksilver.visvesh.dev/docs/reference/engines) are listed in the docs. A thumbs-up on an existing request counts too.
+
+  - type: input
+    id: engine
+    attributes:
+      label: Engine
+      placeholder: MySQL 8.4, DuckDB 1.2, ClickHouse
+    validations:
+      required: true
+
+  - type: textarea
+    id: use
+    attributes:
+      label: How you use it
+      description: Hosted or local, how you connect (TLS, SSH tunnel, IAM auth), how big the data is.
+    validations:
+      required: true
+
+  - type: textarea
+    id: needs
+    attributes:
+      label: What matters most
+      description: Browsing and querying, editing rows, its own types or features (JSON, arrays, materialized views…).
+    validations:
+      required: false

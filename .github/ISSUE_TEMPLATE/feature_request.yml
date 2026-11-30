@@ -1,0 +1,32 @@
+name: Feature request
+description: Suggest a change or a new feature
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Larger ideas are easier to shape in [Discussions](https://github.com/visveshkhanna/Quicksilver/discussions/categories/ideas) first. Quicksilver's [product rules](https://github.com/visveshkhanna/Quicksilver/blob/main/AGENTS.md#product-rules) (no rewritten SQL, every generated statement checked, agents never write on their own) are not up for trade.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and what gets in the way today?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: What should Quicksilver do? The keys, menus or screens you have in mind.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Workarounds you use now, or how other clients do it.
+    validations:
+      required: false

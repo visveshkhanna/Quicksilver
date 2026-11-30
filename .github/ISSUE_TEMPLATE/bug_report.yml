@@ -1,0 +1,98 @@
+name: Bug report
+description: Report a reproducible problem with Quicksilver
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Please search [existing issues](https://github.com/visveshkhanna/Quicksilver/issues) first. Questions go in [Discussions](https://github.com/visveshkhanna/Quicksilver/discussions). **Never paste passwords, tokens or connection strings with credentials.**
+
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: From About Quicksilver (app menu, or the version in the status bar).
+      placeholder: "0.1.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - macOS (Apple silicon)
+        - macOS (Intel)
+        - Windows
+        - Linux (x64)
+        - Linux (arm64)
+    validations:
+      required: true
+
+  - type: input
+    id: os-version
+    attributes:
+      label: OS version
+      placeholder: macOS 26.1, Windows 11 24H2, Ubuntu 24.04
+    validations:
+      required: false
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Connecting (TLS, passwords, URLs)
+        - Editor and completion
+        - Running queries and results
+        - Editing rows
+        - Creating objects
+        - History and favourites
+        - AI agents (MCP)
+        - Import from other clients
+        - Updates and installing
+        - Something else
+    validations:
+      required: true
+
+  - type: input
+    id: engine
+    attributes:
+      label: Database
+      description: The engine and server version, if it matters.
+      placeholder: PostgreSQL 17.2 on RDS, SQLite 3.47
+    validations:
+      required: false
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The smallest steps that show the problem. Include SQL if a query is involved.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+      description: What happened instead, with any error messages. A screenshot helps.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log
+      description: |
+        Command palette (`Mod+Shift+P`), **Open the log folder**, then the lines from today's `quicksilver.<date>.log` around the problem. The log never holds passwords, but check for anything else private before pasting.
+      render: text
+    validations:
+      required: false

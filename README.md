@@ -169,6 +169,10 @@ docker compose -f dev/compose.yaml up -d postgres   # or leave the name off for 
 
 The connection details, the architecture and the project's rules are in [AGENTS.md](AGENTS.md).
 
+## Contributing
+
+Bug reports, new engines, import sources and fixes are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md), and see [AGENTS.md](AGENTS.md) for the architecture and the product rules every change keeps. Questions and ideas go in [Discussions](https://github.com/visveshkhanna/Quicksilver/discussions); security problems go to the [security policy](SECURITY.md), not an issue. Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
+
 ## Licence
 
 [Apache-2.0](LICENSE). Free and open source.
