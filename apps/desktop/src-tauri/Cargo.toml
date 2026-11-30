@@ -25,7 +25,7 @@ qs-service.workspace = true
 qs-store.workspace = true
 qs-mcp.workspace = true
 qs-net.workspace = true
-getrandom = "0.3"
+getrandom = "0.4"
 tokio.workspace = true
 reqwest = { version = "0.13", default-features = false }
 serde.workspace = true
