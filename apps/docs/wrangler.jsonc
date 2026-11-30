@@ -1,6 +1,8 @@
 // The docs site: a static export served by Workers static assets, with no
-// Worker code. Cloudflare Workers Builds runs `npm run build` and then
-// `npx wrangler deploy` from apps/docs on every push to main.
+// Worker code. Cloudflare Workers Builds, with apps/docs as the root
+// directory, runs `npm ci && npm run build` and then `npx wrangler deploy`
+// on every push to main. The `npm ci` matters: apps/docs is a standalone
+// npm project, outside the pnpm workspace Cloudflare installs by itself.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "quicksilver-docs",
