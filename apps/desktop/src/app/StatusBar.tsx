@@ -75,12 +75,27 @@ export function StatusBar() {
         type="button"
         onClick={() => openDialog({ kind: 'shortcuts' })}
         data-tour="hold"
-        className="rounded px-1 hover:bg-raised hover:text-fg"
-        title="Every shortcut, and changing them"
+        className="flex items-center gap-1.5 rounded px-1 hover:bg-raised hover:text-fg"
+        title="Hold for a moment to see every button's shortcut; click for the full list"
       >
-        Hold {currentPlatform() === 'mac' ? '⌘' : 'Ctrl'} for shortcuts
+        <kbd className="rounded-[3px] bg-current/10 px-1 font-sans text-[10px] leading-[14px]">
+          {currentPlatform() === 'mac' ? '⌘' : 'Ctrl'}
+        </kbd>
+        Shortcuts
       </button>
-      <span>{backend}</span>
+      <span aria-hidden className="h-3 w-px shrink-0 bg-border" />
+      {info ? (
+        <button
+          type="button"
+          onClick={() => openDialog({ kind: 'about' })}
+          className="rounded px-1 hover:bg-raised hover:text-fg"
+          title="About Quicksilver, and updates"
+        >
+          Quicksilver {info.version}
+        </button>
+      ) : (
+        <span>{backend}</span>
+      )}
     </footer>
   )
 }

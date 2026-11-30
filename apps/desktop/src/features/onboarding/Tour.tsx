@@ -43,6 +43,21 @@ function placeFor(box: Box): { top: number; left: number; above: boolean } {
   return { top, left: clampX(box.left - WIDTH - 10), above: false }
 }
 
+/**
+ * The ring: a few pixels around a small control, but inside the window, so a
+ * panel against the window's edge is ringed along its inside instead of cut
+ * off (or drawn over the status bar).
+ */
+function ringFor(box: Box): { top: number; left: number; width: number; height: number } {
+  const pad = box.height < window.innerHeight * 0.4 ? 4 : 0
+  const inset = 3
+  const top = Math.max(inset, box.top - pad)
+  const left = Math.max(inset, box.left - pad)
+  const bottom = Math.min(window.innerHeight - inset, box.top + box.height + pad)
+  const right = Math.min(window.innerWidth - inset, box.left + box.width + pad)
+  return { top, left, width: Math.max(0, right - left), height: Math.max(0, bottom - top) }
+}
+
 export function Tour() {
   const step = useTour((s) => s.step)
   const [box, setBox] = useState<Box | null>(null)
@@ -62,8 +77,14 @@ export function Tour() {
       if (r) setBox({ top: r.top, left: r.left, width: r.width, height: r.height })
     }
     measure()
+    // Panels resize and the layout settles: follow the control.
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+    observer?.observe(element)
     window.addEventListener('resize', measure)
-    return () => window.removeEventListener('resize', measure)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', measure)
+    }
   }, [current])
 
   useEffect(() => {
@@ -80,13 +101,14 @@ export function Tour() {
 
   if (step === null || !current || !box) return null
   const place = placeFor(box)
+  const ring = ringFor(box)
   return (
     <>
-      {/* A ring around the control the step is about. */}
+      {/* A ring around the control the step is about, kept inside the window. */}
       <div
         aria-hidden
-        className="pointer-events-none fixed z-50 rounded-md ring-2 ring-accent ring-offset-2 ring-offset-bg transition-all duration-300"
-        style={{ top: box.top - 2, left: box.left - 2, width: box.width + 4, height: box.height + 4 }}
+        className="pointer-events-none fixed z-50 rounded-md border-2 border-accent shadow-[0_0_0_4px_color-mix(in_oklab,var(--color-accent)_22%,transparent)] transition-all duration-300"
+        style={ring}
       />
       <div
         role="dialog"

@@ -54,6 +54,15 @@ pub async fn delete_profile(store: State<'_, Arc<Store>>, id: String) -> Result<
     store.delete_profile(&id)
 }
 
+/// What deleting profile `id` would take with it (favourites, history).
+#[tauri::command]
+pub async fn profile_usage(
+    store: State<'_, Arc<Store>>,
+    id: String,
+) -> Result<qs_store::ProfileUsage> {
+    store.state().profile_usage(&id)
+}
+
 /// Opens a session for a saved connection, in `database` when given.
 /// `password`, when given, is used instead of the saved one (and is not
 /// saved). The catalog cache for the `Mod+K` switcher is refreshed in the

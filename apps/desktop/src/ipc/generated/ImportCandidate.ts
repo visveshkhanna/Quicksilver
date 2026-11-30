@@ -2,15 +2,15 @@
 import type { Engine } from "./Engine";
 
 /**
- * One DBeaver connection, as offered for import.
+ * One saved connection, as offered for import.
  */
-export type DbeaverCandidate = { 
+export type ImportCandidate = { 
 /**
- * Names it for [`import`]: the DBeaver project and connection id.
+ * Names it for [`import`], within its client.
  */
 key: string, 
 /**
- * The name DBeaver shows.
+ * The name the client shows.
  */
 name: string, 
 /**
@@ -18,7 +18,7 @@ name: string,
  */
 project: string | null, 
 /**
- * The engine it would use, when the DBeaver driver maps to one.
+ * The engine it would use, when the client's driver maps to one.
  */
 engine: Engine | null, 
 /**
@@ -26,7 +26,7 @@ engine: Engine | null,
  */
 summary: string, 
 /**
- * Whether DBeaver has a password saved for it (blank counts).
+ * Whether the client has a password saved for it (blank counts).
  */
 hasPassword: boolean, 
 /**

@@ -83,10 +83,24 @@ impl HistoryRecorder {
                     elapsed_ms: None,
                     rows: None,
                     error: None,
+                    source: None,
                 },
                 0,
             ))),
         }
+    }
+
+    /// Marks the run as an AI agent's, named `source` (`Claude Code`).
+    pub fn by(self, source: impl Into<String>) -> HistoryRecorder {
+        if let Some((entry, _)) = self
+            .pending
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .as_mut()
+        {
+            entry.source = Some(source.into());
+        }
+        self
     }
 
     /// Notes `event`; on the run's last event, writes the history entry.

@@ -1,6 +1,8 @@
 //! The Tauri shell. It stays thin: each command forwards to `qs-service` or
 //! `qs-store`, which hold the logic and the tests.
 
+mod agents;
+mod bridge;
 mod commands;
 mod import;
 mod logs;
@@ -52,20 +54,107 @@ fn open_log_folder(store: tauri::State<'_, Arc<Store>>) -> Result<(), qs_core::E
         .map_err(|err| qs_core::Error::internal(format!("could not open the log folder: {err}")))
 }
 
+/// The project's pages the app links to. Only these open: the UI names one,
+/// it never passes a URL.
+const LINKS: &[(&str, &str)] = &[
+    ("repo", "https://github.com/visveshkhanna/Quicksilver"),
+    (
+        "releases",
+        "https://github.com/visveshkhanna/Quicksilver/releases",
+    ),
+    (
+        "issues",
+        "https://github.com/visveshkhanna/Quicksilver/issues/new",
+    ),
+    (
+        "license",
+        "https://github.com/visveshkhanna/Quicksilver/blob/main/LICENSE",
+    ),
+];
+
+/// Opens one of [`LINKS`] in the default browser.
+#[tauri::command]
+fn open_link(which: String) -> Result<(), qs_core::Error> {
+    let url = LINKS
+        .iter()
+        .find(|(name, _)| *name == which)
+        .map(|(_, url)| *url)
+        .ok_or_else(|| qs_core::Error::config(format!("no link named {which:?}")))?;
+    let mut command = if cfg!(target_os = "macos") {
+        std::process::Command::new("open")
+    } else if cfg!(windows) {
+        let mut c = std::process::Command::new("rundll32");
+        c.arg("url.dll,FileProtocolHandler");
+        c
+    } else {
+        std::process::Command::new("xdg-open")
+    };
+    command
+        .arg(url)
+        .spawn()
+        .map(drop)
+        .map_err(|err| qs_core::Error::internal(format!("could not open {url}: {err}")))
+}
+
+/// The app menu: the platform's usual one, with About opening Quicksilver's
+/// own About window (version, updates, links) and Check for Updates beside
+/// it. Both are handled in the UI, through the `menu` event.
+fn app_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{Menu, MenuItem, MenuItemKind};
+    let menu = Menu::default(app)?;
+    if cfg!(target_os = "macos")
+        && let Some(MenuItemKind::Submenu(first)) = menu.items()?.into_iter().next()
+    {
+        // The default app menu starts with the system About item, then a
+        // separator, which now follows Check for Updates.
+        first.remove_at(0)?;
+        first.insert(
+            &MenuItem::with_id(app, "about", "About Quicksilver", true, None::<&str>)?,
+            0,
+        )?;
+        first.insert(
+            &MenuItem::with_id(
+                app,
+                "check-updates",
+                "Check for Updates…",
+                true,
+                None::<&str>,
+            )?,
+            1,
+        )?;
+    }
+    Ok(menu)
+}
+
 /// Writes an error the UI showed into the log, so a bug report has it.
 #[tauri::command]
 fn log_ui_error(message: String) {
     tracing::warn!(target: "ui", "{message}");
 }
 
+/// `quicksilver mcp`: the stdio bridge to a running app's MCP server.
+pub fn mcp_bridge() -> i32 {
+    qs_net::tls::install_default_provider();
+    bridge::run()
+}
+
 /// Builds and runs the app until its last window closes.
 pub fn run() {
+    // The updater's HTTP client needs a TLS provider chosen for it.
+    qs_net::tls::install_default_provider();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .manage(qs_service::Service::new())
+        .menu(app_menu)
+        .on_menu_event(|app, event| {
+            let id = event.id().as_ref();
+            if matches!(id, "about" | "check-updates") {
+                let _ = tauri::Emitter::emit(app, "menu", id);
+            }
+        })
         .setup(|app| {
             let channel = Channel::current();
             let dir = DataDir::for_channel(&app.path().app_data_dir()?, channel);
@@ -78,12 +167,26 @@ pub fn run() {
             for notice in store.notices() {
                 tracing::warn!("{notice:?}");
             }
-            app.manage(Arc::new(store));
+            let store = Arc::new(store);
+            app.manage(Arc::clone(&store));
+            // AI agents: the MCP server, started now if the user turned it on.
+            let service = app.state::<qs_service::Service>().inner().clone();
+            let mcp = Arc::new(agents::Mcp::new(app.handle(), service, store));
+            app.manage(Arc::clone(&mcp));
+            tauri::async_runtime::spawn(async move { mcp.apply().await });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
             open_log_folder,
+            open_link,
+            saved::profile_usage,
+            agents::mcp_status,
+            agents::mcp_set_enabled,
+            agents::mcp_new_token,
+            agents::agent_answer,
+            agents::mcp_set_rules,
+            agents::agent_forget,
             log_ui_error,
             commands::connect,
             commands::disconnect,
@@ -133,8 +236,9 @@ pub fn run() {
             saved::set_layout,
             saved::test_connection,
             saved::parse_url,
-            import::dbeaver_scan,
-            import::dbeaver_import,
+            import::import_sources,
+            import::import_scan,
+            import::import_connections,
             quit_app,
         ])
         // Closing the window or quitting (Cmd+Q) asks the UI first: it saves

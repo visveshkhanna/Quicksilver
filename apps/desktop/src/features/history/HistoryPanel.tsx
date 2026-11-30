@@ -447,6 +447,14 @@ function RunRow({
               </>
             )}
             <span className="shrink-0">{clock(entry.startedMs)}</span>
+            {entry.source && (
+              <span
+                className="shrink-0 rounded bg-accent/12 px-1 text-accent"
+                title={`Run by ${entry.source} through MCP`}
+              >
+                {entry.source}
+              </span>
+            )}
             {entry.error !== null ? (
               <span className="shrink-0 text-danger" title={entry.error}>
                 failed

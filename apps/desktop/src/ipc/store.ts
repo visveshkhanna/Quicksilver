@@ -4,15 +4,18 @@
 import { invoke } from '@tauri-apps/api/core'
 import type { Buffer } from './generated/Buffer'
 import type { CatalogEntry } from './generated/CatalogEntry'
-import type { DbeaverImport } from './generated/DbeaverImport'
-import type { DbeaverScan } from './generated/DbeaverScan'
 import type { HistoryEntry } from './generated/HistoryEntry'
 import type { HistoryQuery } from './generated/HistoryQuery'
+import type { ImportResult } from './generated/ImportResult'
+import type { ImportScan } from './generated/ImportScan'
+import type { ImportSource } from './generated/ImportSource'
+import type { ImportSourceInfo } from './generated/ImportSourceInfo'
 import type { Notice } from './generated/Notice'
 import type { ParsedUrl } from './generated/ParsedUrl'
 import type { PasswordChange } from './generated/PasswordChange'
 import type { Profile } from './generated/Profile'
 import type { ProfileFields } from './generated/ProfileFields'
+import type { ProfileUsage } from './generated/ProfileUsage'
 import type { QueryFields } from './generated/QueryFields'
 import type { SavedQuery } from './generated/SavedQuery'
 import type { SessionInfo } from './types'
@@ -21,18 +24,21 @@ export type { Auth } from './generated/Auth'
 export type { Buffer } from './generated/Buffer'
 export type { CatalogEntry } from './generated/CatalogEntry'
 export type { Color } from './generated/Color'
-export type { DbeaverCandidate } from './generated/DbeaverCandidate'
-export type { DbeaverImport } from './generated/DbeaverImport'
-export type { DbeaverScan } from './generated/DbeaverScan'
-export type { DbeaverSkipped } from './generated/DbeaverSkipped'
 export type { HistoryEntry } from './generated/HistoryEntry'
 export type { HistoryQuery } from './generated/HistoryQuery'
+export type { ImportCandidate } from './generated/ImportCandidate'
+export type { ImportResult } from './generated/ImportResult'
+export type { ImportScan } from './generated/ImportScan'
+export type { ImportSkipped } from './generated/ImportSkipped'
+export type { ImportSource } from './generated/ImportSource'
+export type { ImportSourceInfo } from './generated/ImportSourceInfo'
 export type { Mode } from './generated/Mode'
 export type { Notice } from './generated/Notice'
 export type { ParsedUrl } from './generated/ParsedUrl'
 export type { PasswordChange } from './generated/PasswordChange'
 export type { Profile } from './generated/Profile'
 export type { ProfileFields } from './generated/ProfileFields'
+export type { ProfileUsage } from './generated/ProfileUsage'
 export type { QueryFields } from './generated/QueryFields'
 export type { SavedQuery } from './generated/SavedQuery'
 export type { SslMode } from './generated/SslMode'
@@ -74,16 +80,25 @@ export const testConnection = (
 
 export const parseUrl = (url: string): Promise<ParsedUrl> => invoke('parse_url', { url })
 
-/** The connections saved in DBeaver on this machine. Never includes a password. */
-export const dbeaverScan = (): Promise<DbeaverScan> => invoke('dbeaver_scan')
+/** The clients connections can be imported from, and which are on this machine. */
+export const importSources = (): Promise<ImportSourceInfo[]> => invoke('import_sources')
+
+/** The connections `source` has saved on this machine. Never includes a password. */
+export const importScan = (source: ImportSource): Promise<ImportScan> => invoke('import_scan', { source })
 
 /**
- * Imports the DBeaver connections with these candidate `key`s. With
- * `passwords`, their DBeaver passwords are saved, encrypted (read again in
- * Rust; they never reach the UI); otherwise they ask on connect.
+ * Imports the connections of `source` with these candidate `key`s. With
+ * `passwords`, their saved passwords are kept, encrypted (read again in
+ * Rust; they never reach the UI).
  */
-export const dbeaverImport = (keys: string[], passwords: boolean): Promise<DbeaverImport> =>
-  invoke('dbeaver_import', { keys, passwords })
+export const importConnections = (
+  source: ImportSource,
+  keys: string[],
+  passwords: boolean,
+): Promise<ImportResult> => invoke('import_connections', { source, keys, passwords })
+
+/** What deleting a connection would take with it, besides its tabs. */
+export const profileUsage = (id: string): Promise<ProfileUsage> => invoke('profile_usage', { id })
 
 export const refreshCatalog = (session: number, profileId: string, database: string | null): Promise<void> =>
   invoke('refresh_catalog', { session, profileId, database })

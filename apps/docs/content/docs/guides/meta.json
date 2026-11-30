@@ -2,13 +2,14 @@
   "title": "Guides",
   "pages": [
     "connections",
-    "import-from-dbeaver",
+    "import-connections",
     "running-queries",
     "results-grid",
     "finding-things",
     "editing-rows",
     "creating-objects",
     "history-and-favourites",
+    "ai-agents",
     "appearance-and-layout"
   ]
 }

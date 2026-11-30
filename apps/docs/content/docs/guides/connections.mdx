@@ -8,7 +8,7 @@ A connection is saved as a profile: where to connect, how to get the password, i
 ## Open the form
 
 - `Mod+Shift+N`, or **New connection** in the command palette (`Mod+Shift+P`).
-- The **+** menu at the top of the navigator: **New connection…**, **New connection from a URL…** (opens the form with the URL field focused), **New folder…** and **Import from DBeaver…**.
+- The **+** menu at the top of the navigator: **New connection…**, **New connection from a URL…** (opens the form with the URL field focused), **New folder…** and **Import from other clients…**.
 - Right-click a folder and choose **New connection here…** to create it inside that folder.
 - To change a saved connection, right-click it in the navigator and choose **Edit connection…**.
 
@@ -119,6 +119,6 @@ Right-click a connection in the navigator for:
 - **New query here** opens a tab on it. **Use in this tab** points the front tab at it.
 - **New database…**, **New schema…** and **New table…**, depending on the engine. See [Creating objects](/docs/guides/creating-objects).
 - **Copy name**, **Refresh** and, while connected, **Disconnect**.
-- **Delete connection…** deletes the profile and its saved password, after asking. Its tabs stay open, without a connection.
+- **Delete connection…** deletes the profile, its saved password, its favourites and its history, and closes its tabs. It asks first, saying how many of each go with it.
 
 A dot (●) beside a connection means it is connected. A read-only connection says **read-only** beside its name.

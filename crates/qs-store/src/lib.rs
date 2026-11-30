@@ -24,11 +24,11 @@ use qs_core::Result;
 use serde::{Deserialize, Serialize};
 
 pub use dirs::{Channel, DataDir};
-pub use profiles::{Auth, Color, Mode, Profile, ProfileBook, ProfileFields};
+pub use profiles::{AgentAccess, Auth, Color, Mode, Profile, ProfileBook, ProfileFields};
 pub use secrets::{EncryptedFile, MemorySecrets, Secrets};
 pub use state::{
-    Buffer, CatalogEntry, CatalogObject, HistoryEntry, HistoryQuery, NewHistoryEntry, QueryFields,
-    SavedQuery, State,
+    Buffer, CatalogEntry, CatalogObject, HistoryEntry, HistoryQuery, NewHistoryEntry, ProfileUsage,
+    QueryFields, SavedQuery, State,
 };
 
 /// Something the user should hear about from opening the store.
@@ -399,9 +399,32 @@ mod tests {
             },
             1,
         )?;
+        store.state().add_history(&state::NewHistoryEntry {
+            profile_id: Some(profile.id.clone()),
+            database: None,
+            sql: "select 1".into(),
+            started_ms: 1,
+            elapsed_ms: Some(1),
+            rows: Some(1),
+            error: None,
+            source: None,
+        })?;
+        assert_eq!(
+            store.state().profile_usage(&profile.id)?,
+            state::ProfileUsage {
+                favourites: 1,
+                history: 1
+            }
+        );
         store.delete_profile(&profile.id)?;
         assert!(store.state().catalog(None)?.is_empty());
         assert!(store.state().saved_queries(None)?.is_empty());
+        assert!(
+            store
+                .state()
+                .history(&state::HistoryQuery::default())?
+                .is_empty()
+        );
         Ok(())
     }
 
@@ -429,6 +452,8 @@ mod tests {
         assert_eq!(
             keys,
             [
+                "agents",
+                "agentsSeePersonal",
                 "auth",
                 "color",
                 "createdMs",

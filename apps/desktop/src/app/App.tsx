@@ -1,7 +1,9 @@
 import { useEffect, useRef } from 'react'
 import { Group, Panel, Separator, useDefaultLayout } from 'react-resizable-panels'
+import { AboutDialog } from '../features/about/About'
+import { AgentApprovalDialog, AgentsDialog } from '../features/agents/AgentsDialog'
 import { ConnectionForm } from '../features/connections/ConnectionForm'
-import { ImportDbeaver } from '../features/connections/ImportDbeaver'
+import { ImportConnections } from '../features/connections/ImportConnections'
 import { PasswordPrompt } from '../features/connections/PasswordPrompt'
 import { CreateNamed, ReviewCreate } from '../features/create/CreateDialogs'
 import { Confirm, ConfirmRun, InsertRow, Prompt, ReviewChanges } from '../features/editing/EditDialogs'
@@ -11,6 +13,7 @@ import { Tour } from '../features/onboarding/Tour'
 import { Shortcuts } from '../features/settings/Shortcuts'
 import { CommandPalette, DatabaseSwitcher, FavouritePicker, GoToObject } from '../features/switcher/Switchers'
 import { Workspace } from '../features/workspace/Workspace'
+import { listenToAgents, listenToMenu, loadMcp } from '../state/agents'
 import { useApp } from '../state/app'
 import { panelStorage } from '../state/layoutStorage'
 import { startTourOnce } from '../state/onboarding'
@@ -25,6 +28,12 @@ const SEPARATOR = 'w-px bg-border transition-colors hover:bg-accent data-[separa
 export function App() {
   useShortcuts()
   useEffect(() => watchHold(), [])
+  useEffect(() => {
+    void loadMcp()
+    return listenToAgents()
+  }, [])
+  // The app menu's own items (About, Check for Updates).
+  useEffect(() => listenToMenu(), [])
   // The tour, once, when the first connection arrives (made, imported, or the sample).
   const hasConnections = useApp((s) => s.profiles.length > 0)
   const hadConnections = useRef(hasConnections)
@@ -73,6 +82,9 @@ export function App() {
       {dialog?.kind === 'goto' && <GoToObject />}
       {dialog?.kind === 'palette' && <CommandPalette />}
       {dialog?.kind === 'favourites' && <FavouritePicker />}
+      {dialog?.kind === 'agents' && <AgentsDialog />}
+      {dialog?.kind === 'about' && <AboutDialog />}
+      {dialog?.kind === 'agentApproval' && <AgentApprovalDialog key={dialog.approval.id} />}
       {dialog?.kind === 'shortcuts' && <Shortcuts />}
       {dialog?.kind === 'connection' && (
         <ConnectionForm profileId={dialog.profileId} pasteUrl={dialog.pasteUrl} project={dialog.project} />
@@ -81,7 +93,7 @@ export function App() {
       {dialog?.kind === 'confirmRun' && <ConfirmRun />}
       {dialog?.kind === 'confirm' && <Confirm />}
       {dialog?.kind === 'prompt' && <Prompt />}
-      {dialog?.kind === 'importDbeaver' && <ImportDbeaver />}
+      {dialog?.kind === 'importConnections' && <ImportConnections />}
       {dialog?.kind === 'insertRow' && <InsertRow />}
       {dialog?.kind === 'createNamed' && (
         <CreateNamed key={`${dialog.what}${dialog.profileId}${dialog.database}`} />

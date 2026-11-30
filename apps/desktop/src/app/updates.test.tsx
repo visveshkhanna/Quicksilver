@@ -3,7 +3,7 @@
 // Updates: found on a check, downloaded with progress, then a restart.
 
 import { clearMocks } from '@tauri-apps/api/mocks'
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { boot, resetApp, useApp } from '../state/app'
@@ -65,5 +65,26 @@ describe('updates', () => {
     await act(() => checkForUpdate(true))
     expect(useApp.getState().message?.text).toBe('Quicksilver is up to date.')
     expect(useUpdate.getState().status).toBe('idle')
+  })
+
+  it('has an About window that checks for updates and installs them', async () => {
+    fakeBackend()
+    await boot()
+    const user = userEvent.setup()
+    render(<App />)
+    const fake = fakeUpdater('0.2.0')
+    setUpdater(fake.updater)
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
+    await user.keyboard('About Quicksilver')
+    await user.keyboard('{Enter}')
+    const about = await screen.findByRole('dialog', { name: 'About Quicksilver' })
+    expect(within(about).getByText('Not checked yet.')).toBeTruthy()
+    expect(within(about).getByRole('switch', { name: 'Check for updates automatically' })).toBeTruthy()
+    act(() => within(about).getByRole('button', { name: 'Check for updates' }).focus())
+    await user.keyboard('{Enter}')
+    expect(await within(about).findByText('Quicksilver 0.2.0 is available.')).toBeTruthy()
+    act(() => within(about).getByRole('button', { name: 'Download and install' }).focus())
+    await user.keyboard('{Enter}')
+    expect(await within(about).findByText('Downloading 0.2.0… 25%')).toBeTruthy()
   })
 })

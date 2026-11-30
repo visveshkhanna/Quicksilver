@@ -51,6 +51,8 @@ export async function openSample() {
           options: {},
           auth: { kind: 'none' },
           mode: 'readWrite',
+          agents: 'off',
+          agentsSeePersonal: false,
         },
         { kind: 'keep' },
       )
@@ -103,6 +105,11 @@ export const TOUR: TourStep[] = [
     anchor: 'saved',
     title: 'Nothing you run is lost',
     body: '{show-history} shows every query you ran. Press F on one to star it, and {run-favourite} finds and runs your favourites from anywhere.',
+  },
+  {
+    anchor: 'agents',
+    title: 'Let AI agents help, safely',
+    body: 'Claude Code, Cursor and others can query your databases through Quicksilver: only the connections you allow, read-only unless you approve a change, and every query they run shows up here.',
   },
   {
     anchor: 'hold',

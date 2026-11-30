@@ -1,5 +1,6 @@
 import { keysFor } from '../keymap/keymap'
 import { COLORS } from '../lib/target'
+import { useMcp } from '../state/agents'
 import { activeTab, openDialog, setTheme, togglePanel, useApp } from '../state/app'
 import { Icon } from './icons'
 import { HoldHint, Kbd, shortcutLabel } from './Kbd'
@@ -105,8 +106,42 @@ export function TitleBar() {
         <span className="@max-[760px]:hidden">Saved</span>
         <HoldHint id="run-favourite" />
       </button>
+      <AgentsButton />
       <ThemeMenu />
       <PanelToggle panel="inspector" side="Right" />
     </header>
+  )
+}
+
+/** AI agents: their settings, with a dot while agents can connect. */
+function AgentsButton() {
+  const running = useMcp((s) => s.status?.running ?? false)
+  // A connection where agents may do anything turns the dot red.
+  const risky = useApp((s) => s.profiles.some((p) => p.agents === 'full'))
+  return (
+    <button
+      type="button"
+      onClick={() => openDialog({ kind: 'agents' })}
+      aria-label="AI agents"
+      data-tour="agents"
+      title={
+        running
+          ? risky
+            ? 'AI agents can connect, and may do anything on some connections'
+            : 'AI agents can connect (MCP)'
+          : 'AI agents (MCP): off'
+      }
+      className="relative flex items-center gap-1.5 rounded px-1.5 py-0.5 text-muted hover:bg-raised hover:text-fg"
+    >
+      <span className="relative">
+        <Icon name="agent" />
+        {running && (
+          <span
+            className={`absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full ring-2 ring-panel ${risky ? 'bg-danger' : 'bg-success'}`}
+          />
+        )}
+      </span>
+      <span className="@max-[760px]:hidden">Agents</span>
+    </button>
   )
 }

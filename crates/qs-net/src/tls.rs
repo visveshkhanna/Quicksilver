@@ -208,6 +208,13 @@ impl ServerCertVerifier for ChainOnly {
     }
 }
 
+/// Makes `ring`, the provider Quicksilver's own TLS uses, the process-wide
+/// default, for libraries that build TLS clients without saying which
+/// (the updater's HTTP client). Calling it again does nothing.
+pub fn install_default_provider() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

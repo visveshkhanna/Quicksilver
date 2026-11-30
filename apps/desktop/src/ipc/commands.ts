@@ -1,6 +1,7 @@
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core'
 import { decodePage, type Page } from './page'
 import type {
+  AgentRules,
   AppInfo,
   ColumnInfo,
   CopyFormat,
@@ -9,6 +10,7 @@ import type {
   EditTarget,
   Engine,
   ForeignKey,
+  McpStatus,
   ObjectKind,
   Plan,
   ResultInfo,
@@ -33,7 +35,41 @@ export async function appInfo(): Promise<AppInfo | null> {
   return invoke<AppInfo>('app_info')
 }
 
-/** The app's name, version and engines, from the backend. Rejects without one. */
+/** The MCP server's settings and state. */
+export function mcpStatus(): Promise<McpStatus> {
+  return invoke('mcp_status')
+}
+
+/** Turns the MCP server on or off. */
+export function mcpSetEnabled(enabled: boolean): Promise<McpStatus> {
+  return invoke('mcp_set_enabled', { enabled })
+}
+
+/** Replaces the MCP token; clients set up with the old one stop working. */
+export function mcpNewToken(): Promise<McpStatus> {
+  return invoke('mcp_new_token')
+}
+
+/** Replaces what agents may do. */
+export function mcpSetRules(rules: AgentRules): Promise<McpStatus> {
+  return invoke('mcp_set_rules', { rules })
+}
+
+/** Forgets an agent from the list of those seen. */
+export function agentForget(id: string): Promise<McpStatus> {
+  return invoke('agent_forget', { id })
+}
+
+/** Opens one of the project's pages in the browser. */
+export function openLink(which: 'repo' | 'releases' | 'issues' | 'license'): Promise<void> {
+  return invoke('open_link', { which })
+}
+
+/** The user's answer to an agent's proposed write. */
+export function agentAnswer(id: number, approved: boolean): Promise<void> {
+  return invoke('agent_answer', { id, approved })
+}
+
 /** Shows the log folder in the OS file manager. */
 export function openLogFolder(): Promise<void> {
   return invoke('open_log_folder')
@@ -44,6 +80,7 @@ export function logUiError(message: string): void {
   if (isTauri()) void invoke('log_ui_error', { message }).catch(() => {})
 }
 
+/** The app's name, version and engines, from the backend. Rejects without one. */
 export function backendInfo(): Promise<AppInfo> {
   return invoke<AppInfo>('app_info')
 }

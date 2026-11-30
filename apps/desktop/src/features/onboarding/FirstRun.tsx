@@ -1,11 +1,11 @@
-// What the workspace shows before there is a single connection: three ways
-// to start, and the few keys worth knowing.
+// What the workspace shows before there is a single connection: ways to
+// start, AI agents, and the few keys worth knowing.
 
 import { useEffect, useState } from 'react'
 import { Icon } from '../../app/icons'
 import { Kbd } from '../../app/Kbd'
 import logo from '../../app/logo.svg'
-import { dbeaverScan } from '../../ipc/store'
+import { importScan, importSources } from '../../ipc/store'
 import { openDialog } from '../../state/app'
 import { openSample } from '../../state/onboarding'
 
@@ -20,7 +20,7 @@ function Choice({
   text: string
   onClick: () => void
   primary?: boolean
-  icon: 'database' | 'open' | 'table'
+  icon: 'database' | 'open' | 'table' | 'agent'
 }) {
   return (
     <button
@@ -44,14 +44,24 @@ function Choice({
 }
 
 export function FirstRunWelcome() {
-  const [fromDbeaver, setFromDbeaver] = useState(0)
+  // Connections other clients on this computer have saved, and their names.
+  const [found, setFound] = useState<{ count: number; names: string[] }>({ count: 0, names: [] })
   useEffect(() => {
-    dbeaverScan()
-      .then((scan) =>
-        setFromDbeaver(scan.candidates.filter((c) => c.skipped === null && !c.alreadyImported).length),
-      )
-      .catch(() => {})
+    void (async () => {
+      let count = 0
+      const names: string[] = []
+      for (const source of (await importSources()).filter((s) => s.found)) {
+        const scan = await importScan(source.source)
+        const n = scan.candidates.filter((c) => c.skipped === null && !c.alreadyImported).length
+        if (n > 0) {
+          count += n
+          names.push(source.name)
+        }
+      }
+      setFound({ count, names })
+    })().catch(() => {})
   }, [])
+  const fromOthers = found.count
   return (
     <div className="flex flex-1 items-center justify-center overflow-auto p-8">
       <div className="w-full max-w-xl">
@@ -61,17 +71,17 @@ export function FirstRunWelcome() {
           A fast, keyboard-first client for PostgreSQL and SQLite. Pick a way to start.
         </p>
         <div className="mt-6 flex flex-col gap-2.5">
-          {fromDbeaver > 0 && (
+          {fromOthers > 0 && (
             <Choice
               primary
               icon="open"
-              title={`Import ${fromDbeaver} connection${fromDbeaver === 1 ? '' : 's'} from DBeaver`}
+              title={`Import ${fromOthers} connection${fromOthers === 1 ? '' : 's'} from ${found.names.join(' and ')}`}
               text="Folders become projects, and saved passwords come across encrypted."
-              onClick={() => openDialog({ kind: 'importDbeaver' })}
+              onClick={() => openDialog({ kind: 'importConnections' })}
             />
           )}
           <Choice
-            primary={fromDbeaver === 0}
+            primary={fromOthers === 0}
             icon="database"
             title="Connect to a database"
             text="PostgreSQL or SQLite. Paste a connection URL, or fill in the fields."
@@ -83,13 +93,19 @@ export function FirstRunWelcome() {
             text="A small SQLite database of customers, products and orders, to try everything on first."
             onClick={() => void openSample()}
           />
-          {fromDbeaver === 0 && (
+          <Choice
+            icon="agent"
+            title="Let AI agents use your databases"
+            text="Claude Code, Cursor and others query through Quicksilver, read-only unless you approve, and you watch every query here."
+            onClick={() => openDialog({ kind: 'agents' })}
+          />
+          {fromOthers === 0 && (
             <button
               type="button"
-              onClick={() => openDialog({ kind: 'importDbeaver' })}
+              onClick={() => openDialog({ kind: 'importConnections' })}
               className="self-start px-1 text-[12px] text-muted hover:text-fg"
             >
-              Using DBeaver? Import its connections…
+              Using another client, like DBeaver? Import its connections…
             </button>
           )}
         </div>

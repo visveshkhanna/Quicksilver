@@ -3,9 +3,9 @@
 /**
  * A connection that was not imported.
  */
-export type DbeaverSkipped = { 
+export type ImportSkipped = { 
 /**
- * Its DBeaver name.
+ * Its name in the client.
  */
 name: string, 
 /**

@@ -136,11 +136,13 @@ describe('finding tables', () => {
   })
 })
 
-describe('importing from DBeaver', () => {
+describe('importing from other clients', () => {
   it('is offered on first run and brings connections in, folders and all', async () => {
     const { user, backend } = await start({ profiles: [], catalog: [] })
     await user.click(await screen.findByRole('button', { name: /^Import 2 connections from DBeaver/ }))
-    const dialog = await screen.findByRole('dialog', { name: 'Import from DBeaver' })
+    const dialog = await screen.findByRole('dialog', { name: 'Import from other clients' })
+    // DBeaver, found on this computer, is chosen.
+    expect(within(dialog).getByRole('button', { name: /DBeaver/, pressed: true })).toBeTruthy()
     expect(await within(dialog).findByText('Work / Client A')).toBeTruthy()
     expect(within(dialog).getByText('Skipped: elasticsearch connections are not supported')).toBeTruthy()
     // An engine with no driver yet is listed, labelled, and cannot be picked.
@@ -149,8 +151,11 @@ describe('importing from DBeaver', () => {
     expect(billing?.disabled).toBe(true)
     await user.click(within(dialog).getByRole('button', { name: 'Import 2 connections' }))
 
-    await waitFor(() => expect(backend.called('dbeaver_import')).toHaveLength(1))
-    expect(backend.called('dbeaver_import')[0]?.args).toMatchObject({ passwords: true })
+    await waitFor(() => expect(backend.called('import_connections')).toHaveLength(1))
+    expect(backend.called('import_connections')[0]?.args).toMatchObject({
+      source: 'dbeaver',
+      passwords: true,
+    })
     expect(await row('Orders')).toBeTruthy()
     expect(await row('Client A')).toBeTruthy()
     expect(useApp.getState().message?.text).toBe('Imported 2 connections from DBeaver.')
@@ -161,7 +166,7 @@ describe('importing from DBeaver', () => {
     await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
     await user.type(await screen.findByRole('combobox'), 'dbeaver')
     await user.keyboard('{Enter}')
-    expect(await screen.findByRole('dialog', { name: 'Import from DBeaver' })).toBeTruthy()
+    expect(await screen.findByRole('dialog', { name: 'Import from other clients' })).toBeTruthy()
   })
 })
 

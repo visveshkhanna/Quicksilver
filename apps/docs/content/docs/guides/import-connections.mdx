@@ -1,17 +1,21 @@
 ---
-title: Import from DBeaver
-description: Bring your saved DBeaver connections, folders and passwords into Quicksilver.
+title: Import from other clients
+description: Bring the connections, folders and passwords saved in another database client (DBeaver today) into Quicksilver.
 ---
 
-Quicksilver can read the connections DBeaver has saved on this machine and import the ones you pick.
+Quicksilver can read the connections another database client has saved on this machine and import the ones you pick. DBeaver is supported today; more clients will follow, in the same dialog.
 
 ## Start the import
 
-- On first run, when the navigator is empty and DBeaver has connections to offer, the navigator shows **Import N connections from DBeaver** as its first button.
-- At any time: the **+** menu at the top of the navigator, **Import from DBeaver…**.
-- Or the command palette (`Mod+Shift+P`): **Import connections from DBeaver**.
+- On first run, when another client on this computer has connections to offer, the welcome page shows **Import N connections from DBeaver** as its first choice.
+- At any time: the **+** menu at the top of the navigator, **Import from other clients…**.
+- Or the command palette (`Mod+Shift+P`): **Import connections from other clients (DBeaver)…**.
 
-## Where it looks
+The dialog lists each client, says whether it was found on this computer, and starts with the first one that was.
+
+## DBeaver
+
+### Where it looks
 
 Quicksilver reads DBeaver's `workspace6` folder in the places DBeaver uses for your user:
 
@@ -23,7 +27,7 @@ Quicksilver reads DBeaver's `workspace6` folder in the places DBeaver uses for y
 
 If none is found, the dialog says so.
 
-## Pick connections
+### Pick connections
 
 The dialog lists every connection found, grouped by folder. All that can be imported are ticked; use **All** and **None** to change that.
 
@@ -34,7 +38,7 @@ Some cannot be ticked:
 
 **Save their passwords, encrypted** brings over the passwords DBeaver saved. Without it, or for a connection with no saved password, you are asked for the password when you connect. The dialog counts how many of the chosen connections have one.
 
-## What comes across
+### What comes across
 
 - **Folders and projects** become project folders. DBeaver's default project, `General`, is left out of the path; other projects become a top-level folder.
 - **Host, port, user and database**, from the connection's settings or its JDBC URL.
@@ -49,7 +53,7 @@ Notes under the list tell you about anything that did not come across:
 - A sign-in other than DBeaver's native one (for example a cloud IAM model) is imported to ask for a password instead.
 - Other network settings, such as proxies, are not imported.
 
-## Engines
+### Engines
 
 Connections are mapped to engines by DBeaver's provider and driver. Redshift, Greenplum, TimescaleDB, YugabyteDB and CockroachDB import as PostgreSQL, since they speak its protocol.
 

@@ -57,6 +57,26 @@ pub enum Mode {
     Full,
 }
 
+/// What AI agents (through Quicksilver's MCP server) may do with a
+/// connection. Off unless the user turns it on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub enum AgentAccess {
+    /// Agents do not see the connection at all.
+    #[default]
+    Off,
+    /// Agents read, on a session the database itself keeps read-only.
+    ReadOnly,
+    /// Agents read, and may propose writes, each shown in Quicksilver and
+    /// run only if the user approves it.
+    AskForWrites,
+    /// Agents run anything, writes and schema changes included, without
+    /// asking. Each statement is still shown in Quicksilver and kept in
+    /// history. Meant for databases that can be thrown away.
+    Full,
+}
+
 /// Where a profile's password comes from when it connects.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export)]
@@ -128,6 +148,13 @@ pub struct ProfileFields {
     /// What the connection may do.
     #[serde(default)]
     pub mode: Mode,
+    /// What AI agents may do with it.
+    #[serde(default)]
+    pub agents: AgentAccess,
+    /// Whether agents see values from columns that look personal (emails,
+    /// phone numbers, tokens, passwords) instead of a mask.
+    #[serde(default)]
+    pub agents_see_personal: bool,
 }
 
 impl ProfileFields {
@@ -158,6 +185,8 @@ impl ProfileFields {
             } else {
                 Mode::ReadWrite
             },
+            agents: AgentAccess::Off,
+            agents_see_personal: false,
         }
     }
 

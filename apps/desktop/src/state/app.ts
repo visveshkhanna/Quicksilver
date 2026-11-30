@@ -8,9 +8,11 @@ import { forgetGrids } from '../features/grid/memory'
 import { forgetHistoryView } from '../features/history/view'
 import { moved, normalPath, parentOf, within } from '../features/navigator/projects'
 import * as ipc from '../ipc/commands'
-import type { CatalogEntry, Notice, Profile, ProfileFields, SavedQuery } from '../ipc/store'
+import type { CatalogEntry, ImportSource, Notice, Profile, ProfileFields, SavedQuery } from '../ipc/store'
 import * as saved from '../ipc/store'
 import type {
+  AgentActivity,
+  AgentApproval,
   Column,
   ColumnInfo,
   CreateObject,
@@ -112,6 +114,8 @@ export type Tab = {
   draft: Draft | null
   /** Set on a table designer tab, which shows the design instead of an editor. */
   designer: Designer | null
+  /** Set on an AI agent's tab: the agent whose queries it shows, live. */
+  agent: string | null
 }
 
 /** A table being designed, and whether it was created. */
@@ -161,8 +165,11 @@ export type Dialog =
       check: (value: string) => string | null
       run: (value: string) => void
     }
-  | { kind: 'importDbeaver' }
+  | { kind: 'importConnections'; source?: ImportSource }
+  | { kind: 'about' }
   | { kind: 'favourites' }
+  | { kind: 'agents' }
+  | { kind: 'agentApproval'; approval: AgentApproval }
   | { kind: 'createNamed'; what: 'database' | 'schema'; profileId: string; database: string | null }
   | {
       kind: 'reviewCreate'
@@ -456,15 +463,20 @@ export async function saveProfile(
 }
 
 /**
- * Imports the chosen DBeaver connections (by candidate key), with their
- * DBeaver passwords saved with them (encrypted) when `passwords`.
+ * Imports the chosen connections of another client (by candidate key), with
+ * their saved passwords kept (encrypted) when `passwords`.
  */
-export async function importDbeaver(keys: string[], passwords: boolean) {
-  const result = await saved.dbeaverImport(keys, passwords)
+export async function importConnections(
+  source: ImportSource,
+  name: string,
+  keys: string[],
+  passwords: boolean,
+) {
+  const result = await saved.importConnections(source, keys, passwords)
   set((s) => ({ profiles: [...s.profiles, ...result.imported] }))
   const n = result.imported.length
   say(
-    `Imported ${n} connection${n === 1 ? '' : 's'} from DBeaver` +
+    `Imported ${n} connection${n === 1 ? '' : 's'} from ${name}` +
       (result.skipped.length > 0 ? `; ${result.skipped.length} could not be.` : '.'),
     result.skipped.length > 0 && n === 0,
   )
@@ -545,19 +557,62 @@ export function setFolderOpen(path: string, open: boolean) {
 }
 
 function connectionChanged(a: Profile, b: Profile): boolean {
-  const strip = ({ name, color, project, createdMs, updatedMs, ...rest }: Profile) => rest
+  // What agents may do is not how the app connects.
+  const strip = ({
+    name,
+    color,
+    project,
+    agents,
+    agentsSeePersonal,
+    createdMs,
+    updatedMs,
+    ...rest
+  }: Profile) => rest
   return JSON.stringify(strip(a)) !== JSON.stringify(strip(b))
 }
 
+/**
+ * Asks before deleting connection `id`, saying what goes with it: its open
+ * tabs, its favourites and its history.
+ */
+export async function askDeleteProfile(id: string) {
+  const profile = profileById(id)
+  if (!profile) return
+  const usage = await saved.profileUsage(id).catch(() => ({ favourites: 0, history: 0 }))
+  const tabs = get().tabs.filter((t) => t.profileId === id).length
+  const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`
+  const lost = [
+    tabs > 0 && `${plural(tabs, 'open tab')} (closed)`,
+    usage.favourites > 0 && plural(usage.favourites, 'favourite'),
+    usage.history > 0 && plural(usage.history, 'history entry', 'history entries'),
+  ].filter((x): x is string => typeof x === 'string')
+  openDialog({
+    kind: 'confirm',
+    title: `Delete ${profile.name}?`,
+    message:
+      `The connection and its saved password are deleted` +
+      (lost.length > 0
+        ? `, with everything that belongs to it: ${lost.join(', ').replace(/, ([^,]*)$/, ' and $1')}.`
+        : '. Nothing else belongs to it.') +
+      ' This cannot be undone.',
+    confirmLabel: 'Delete connection',
+    run: () => void deleteProfile(id),
+  })
+}
+
+/** Deletes connection `id` and everything that belongs to it, tabs included. */
 export async function deleteProfile(id: string) {
   await disconnectProfile(id)
   await saved.deleteProfile(id)
+  for (const tab of get().tabs.filter((t) => t.profileId === id)) closeNow(tab.id)
   set((s) => ({
     profiles: s.profiles.filter((p) => p.id !== id),
     catalog: s.catalog.filter((c) => c.profileId !== id),
-    tabs: s.tabs.map((t) => (t.profileId === id ? { ...t, profileId: null, database: null } : t)),
+    favourites: s.favourites.filter((q) => q.profileId !== id),
+    closedTabs: s.closedTabs.filter((t) => t.profileId !== id),
     recent: s.recent.filter((k) => !k.startsWith(`${id}\u0000`)),
   }))
+  historyChanged()
 }
 
 // --- Sessions -----------------------------------------------------------------
@@ -829,6 +884,7 @@ const blankTab: Omit<Tab, 'id' | 'title'> = {
   filter: '',
   draft: null,
   designer: null,
+  agent: null,
 }
 
 export function activeTab(state: State = get()): Tab | undefined {
@@ -1136,6 +1192,85 @@ function touchTarget(target: Target) {
 }
 
 // --- Runs ---------------------------------------------------------------------
+
+/**
+ * Shows an AI agent's query in its own tab, live: the agent's tab (made the
+ * first time) moves to the query's connection and database, its text gains
+ * the query, and its results are the very results the agent's run produced
+ * (kept in Rust), so nothing runs twice.
+ */
+export async function showAgentActivity(activity: AgentActivity) {
+  let tab = get().tabs.find((t) => t.agent === activity.agent)
+  if (!tab) {
+    const front = get().activeTabId
+    tab = newTab({ profileId: activity.profileId, database: activity.database }, '')
+    updateTab(tab.id, { agent: activity.agent, title: activity.agent })
+    // An agent's tab never takes the front from what the user is doing.
+    if (front) set({ activeTabId: front })
+  }
+  const id = tab.id
+  const clock = new Date().toLocaleTimeString(undefined, {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  })
+  const header = `-- ${activity.agent} · ${clock}${activity.title ? ` · ${activity.title}` : ''}`
+  const entry = `${header}\n${activity.sql.trim()}${activity.sql.trim().endsWith(';') ? '' : ';'}`
+  // The last fifty queries, newest last.
+  const kept = (tab.sql ? tab.sql.split(/\n\n(?=-- )/) : []).slice(-49)
+  const sql = [...kept, entry].join('\n\n')
+  const results: ResultView[] = []
+  for (const [index, resultId] of activity.resultIds.entries()) {
+    try {
+      const info = await ipc.resultInfo(resultId)
+      results.push({
+        index,
+        resultId,
+        columns: info.columns,
+        rows: info.rows,
+        done: true,
+        sort: null,
+        version: 0,
+        edit: null,
+      })
+    } catch {
+      // Closed meanwhile.
+    }
+  }
+  const current = get().tabs.find((t) => t.id === id)
+  if (!current) {
+    for (const r of results) void ipc.closeResult(r.resultId).catch(() => {})
+    return
+  }
+  freeResults(current)
+  updateTab(id, {
+    profileId: activity.profileId,
+    database: activity.database,
+    sql,
+    cursor: sql.length,
+    view: 'results',
+    draft: null,
+    run: {
+      status: activity.error ? 'failed' : 'done',
+      runId: null,
+      script: activity.sql,
+      offset: sql.length - activity.sql.trim().length - 1,
+      rowCap: null,
+      starts: [],
+      statements: results.map((r) => ({ index: r.index, resultId: r.resultId, outcome: null })),
+      results,
+      shown: Math.max(0, results.length - 1),
+      elapsedMs: activity.elapsedMs,
+      error: activity.error
+        ? { kind: 'query', message: activity.error, code: null, position: null, detail: null }
+        : null,
+      errorIndex: null,
+      errorAt: null,
+    },
+  })
+  persistTab({ ...current, sql }, false)
+  historyChanged()
+}
 
 function freeResults(tab: Tab) {
   for (const r of tab.run?.results ?? []) void ipc.closeResult(r.resultId).catch(() => {})

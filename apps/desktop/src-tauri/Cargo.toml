@@ -23,6 +23,11 @@ qs-core.workspace = true
 qs-io.workspace = true
 qs-service.workspace = true
 qs-store.workspace = true
+qs-mcp.workspace = true
+qs-net.workspace = true
+getrandom = "0.3"
+tokio.workspace = true
+reqwest = { version = "0.13", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
 tauri.workspace = true

@@ -2,6 +2,12 @@
 // ts-rs into ./generated when `cargo test` runs, so they cannot drift; this
 // file only gathers them under shorter import paths.
 
+export type { AgentAccess } from './generated/AgentAccess'
+export type { AgentActivity } from './generated/AgentActivity'
+export type { AgentApproval } from './generated/AgentApproval'
+export type { AgentClient } from './generated/AgentClient'
+export type { AgentRules } from './generated/AgentRules'
+export type { AgentShow } from './generated/AgentShow'
 export type { AppInfo } from './generated/AppInfo'
 export type { CellValue } from './generated/CellValue'
 export type { CheckDesign } from './generated/CheckDesign'
@@ -18,6 +24,7 @@ export type { EngineInfo } from './generated/EngineInfo'
 export type { ForeignKey } from './generated/ForeignKey'
 export type { ForeignKeyDesign } from './generated/ForeignKeyDesign'
 export type { IndexDesign } from './generated/IndexDesign'
+export type { McpStatus } from './generated/McpStatus'
 export type { ObjectKind } from './generated/ObjectKind'
 export type { OnDelete } from './generated/OnDelete'
 export type { Plan } from './generated/Plan'

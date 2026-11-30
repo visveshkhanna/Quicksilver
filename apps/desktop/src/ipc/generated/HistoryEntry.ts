@@ -37,6 +37,11 @@ rows: number | null,
  */
 error: string | null, 
 /**
+ * Who ran it: `None` for the user, or the AI agent's name (`Claude
+ * Code`) for a run through Quicksilver's MCP server.
+ */
+source: string | null, 
+/**
  * How many runs this entry stands for: with [`HistoryQuery::grouped`],
  * identical runs (same script, connection and database) are one entry,
  * the newest; otherwise 1.

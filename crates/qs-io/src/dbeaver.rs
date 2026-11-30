@@ -17,8 +17,9 @@ use cbc::cipher::block_padding::Pkcs7;
 use cbc::cipher::{BlockModeDecrypt, KeyIvInit};
 use qs_core::{Engine, SslMode};
 use qs_store::{Auth, Color, Mode, PasswordChange, Profile, ProfileFields, Store};
-use serde::Serialize;
 use serde_json::{Map, Value};
+
+use crate::import::{Candidate, Imported, Scan, Skipped};
 
 /// The project DBeaver creates by default. It is left out of the imported
 /// folder path, since nearly everyone has only this one.
@@ -30,70 +31,6 @@ const DEFAULT_PROJECT: &str = "General";
 const CREDENTIALS_KEY: [u8; 16] = [
     0xba, 0xbb, 0x4a, 0x9f, 0x77, 0x4a, 0xb8, 0x53, 0xc9, 0x6c, 0x2d, 0x65, 0x3d, 0xfe, 0x54, 0x4a,
 ];
-
-/// What a look for DBeaver's saved connections found. It never holds a
-/// password.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
-#[ts(export, rename = "DbeaverScan")]
-#[serde(rename_all = "camelCase")]
-pub struct Scan {
-    /// Whether a DBeaver workspace was found at all.
-    pub found: bool,
-    /// The workspaces that were read.
-    pub workspaces: Vec<PathBuf>,
-    /// Every connection found, importable or not.
-    pub candidates: Vec<Candidate>,
-    /// Things to tell the user about the scan as a whole, such as
-    /// credentials that could not be read.
-    pub notes: Vec<String>,
-}
-
-/// One DBeaver connection, as offered for import.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
-#[ts(export, rename = "DbeaverCandidate")]
-#[serde(rename_all = "camelCase")]
-pub struct Candidate {
-    /// Names it for [`import`]: the DBeaver project and connection id.
-    pub key: String,
-    /// The name DBeaver shows.
-    pub name: String,
-    /// The `/`-separated folder path it would be imported under.
-    pub project: Option<String>,
-    /// The engine it would use, when the DBeaver driver maps to one.
-    pub engine: Option<Engine>,
-    /// A short description: `user@host:port/database`, or the file.
-    pub summary: String,
-    /// Whether DBeaver has a password saved for it (blank counts).
-    pub has_password: bool,
-    /// Whether a saved connection already points at the same place.
-    pub already_imported: bool,
-    /// Why it cannot be imported, when it cannot.
-    pub skipped: Option<String>,
-    /// Whether it is skipped only because its engine has no driver yet.
-    pub unsupported: bool,
-}
-
-/// What an import did.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
-#[ts(export, rename = "DbeaverImport")]
-#[serde(rename_all = "camelCase")]
-pub struct Imported {
-    /// The profiles created.
-    pub imported: Vec<Profile>,
-    /// The connections asked for that were not imported, and why.
-    pub skipped: Vec<Skipped>,
-}
-
-/// A connection that was not imported.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
-#[ts(export, rename = "DbeaverSkipped")]
-#[serde(rename_all = "camelCase")]
-pub struct Skipped {
-    /// Its DBeaver name.
-    pub name: String,
-    /// Why.
-    pub reason: String,
-}
 
 /// The DBeaver workspaces on this machine, in the places DBeaver uses on
 /// each OS (including the Linux Flatpak and Snap packages). Only those that
@@ -167,7 +104,7 @@ pub fn scan(
         .collect();
     Scan {
         found: !workspaces.is_empty(),
-        workspaces: workspaces.to_vec(),
+        locations: workspaces.to_vec(),
         candidates,
         notes: read.notes,
     }
@@ -497,6 +434,8 @@ impl DataSources<'_> {
             } else {
                 Mode::ReadWrite
             },
+            agents: qs_store::AgentAccess::Off,
+            agents_see_personal: false,
         };
         let url = text(config, "url").and_then(|u| parse_jdbc(&u));
         if engine.is_file_based() {

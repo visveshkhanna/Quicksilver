@@ -163,10 +163,10 @@ export const COMMANDS: readonly Command[] = [
     run: () => openDialog({ kind: 'connection', profileId: null }),
   },
   {
-    id: 'import-dbeaver',
-    title: 'Import connections from DBeaver',
+    id: 'import-connections',
+    title: 'Import connections from other clients (DBeaver)…',
     enabled: always,
-    run: () => openDialog({ kind: 'importDbeaver' }),
+    run: () => openDialog({ kind: 'importConnections' }),
   },
   {
     id: 'toggle-navigator',
@@ -269,6 +269,18 @@ export const COMMANDS: readonly Command[] = [
       const id = activeTab()?.profileId
       if (id) void disconnectProfile(id)
     },
+  },
+  {
+    id: 'about',
+    title: 'About Quicksilver',
+    enabled: always,
+    run: () => openDialog({ kind: 'about' }),
+  },
+  {
+    id: 'agents',
+    title: 'AI agents (MCP)…',
+    enabled: always,
+    run: () => openDialog({ kind: 'agents' }),
   },
   {
     id: 'take-tour',

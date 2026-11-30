@@ -1,0 +1,191 @@
+---
+title: AI agents (MCP)
+description: Let Claude Code, Cursor and other agents look at your databases through Quicksilver, safely, while you watch.
+---
+
+import { Step, Steps } from 'fumadocs-ui/components/steps';
+import { Tab, Tabs } from 'fumadocs-ui/components/tabs';
+
+Quicksilver has an [MCP](https://modelcontextprotocol.io) server built in. An agent you use (Claude Code, Cursor, VS Code, Claude Desktop) can list your connections, find tables, read their columns and joins, run read-only queries, explain them, and open things in Quicksilver for you to look at. It works through the connections you already have, with the passwords Quicksilver already holds.
+
+You stay in charge:
+
+- **Off until you turn it on.** Nothing listens until you switch agent access on, and each connection is invisible to agents until you choose otherwise for it.
+- **Reads are read-only, enforced by the database.** Agent queries run on a session of their own that the database keeps read-only (SQLite opens the file read-only, Postgres starts every transaction read-only), whatever the SQL says.
+- **Writes only with you.** On a connection set to ask for writes, an agent can propose a change. Quicksilver shows every statement and why; it runs only if you choose **Approve and run**. Declining, or not answering within five minutes, runs nothing. (A connection set to **Allow anything** is the one exception, and Quicksilver warns before you choose it.)
+- **You see everything.** Each agent gets a tab in Quicksilver where its queries appear as they run, with their full results in the grid. History keeps them under the agent's name.
+- **Budgets.** An agent receives at most 1,000 rows a query (200 unless it asks), a query stops after 30 seconds, and values from columns that look personal (emails, phone numbers, passwords, tokens) are masked unless you allow them for that connection.
+- **This computer only.** The server listens on `127.0.0.1` and wants a token.
+
+## Turn it on
+
+<Steps>
+<Step>
+
+Click **Agents** in the title bar (or **AI agents (MCP)…** in the command palette, or the card on the welcome page) and switch on **Let agents connect**. A green dot on **Agents** says agents can connect.
+
+</Step>
+<Step>
+
+Under **Access**, choose for each connection what agents may do:
+
+- **Off** (the default): agents cannot see it.
+- **Read**: read-only queries, on a session the database keeps read-only.
+- **Ask for writes**: reads, and changes they propose, each run only after you approve it.
+- **Allow anything** (marked with a warning sign): agents run any statement, writes and schema changes included, without asking. Quicksilver asks you to confirm before turning it on. Use it only on databases you can throw away, like a local development copy.
+
+**Personal data** lets agents see values from columns that look personal, which are otherwise masked.
+
+</Step>
+<Step>
+
+Still under **Access**, **What agents may do** sets the rules for every connection: reading the schema, running queries, reading your history, using and saving favourites, opening tabs in Quicksilver, proposing changes, and how many rows an agent receives per query (the full result always shows in Quicksilver). A tool the rules turn off disappears from the agent's list, and a call to it is refused.
+
+</Step>
+<Step>
+
+Under **Set up an agent**, pick your agent and copy its setup. Each agent gets an address of its own (`/c/<agent>/mcp`), so Quicksilver knows exactly which one is calling. **Show the token** reveals the token in it, and **Replace the token…** makes a new one (agents set up with the old one stop working).
+
+</Step>
+</Steps>
+
+<Tabs items={['Claude Code', 'Cursor', 'VS Code', 'Windsurf', 'Codex', 'Gemini CLI', 'Claude Desktop']}>
+<Tab value="Claude Code">
+
+```sh
+claude mcp add --transport http quicksilver http://127.0.0.1:47817/c/claude-code/mcp \
+  --header "Authorization: Bearer <your token>"
+```
+
+</Tab>
+<Tab value="Cursor">
+
+In `~/.cursor/mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "quicksilver": {
+      "url": "http://127.0.0.1:47817/c/cursor/mcp",
+      "headers": { "Authorization": "Bearer <your token>" }
+    }
+  }
+}
+```
+
+</Tab>
+<Tab value="VS Code">
+
+In `.vscode/mcp.json`, or your user MCP settings:
+
+```json
+{
+  "servers": {
+    "quicksilver": {
+      "type": "http",
+      "url": "http://127.0.0.1:47817/c/vscode/mcp",
+      "headers": { "Authorization": "Bearer <your token>" }
+    }
+  }
+}
+```
+
+</Tab>
+<Tab value="Windsurf">
+
+In `~/.codeium/windsurf/mcp_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "quicksilver": {
+      "serverUrl": "http://127.0.0.1:47817/c/windsurf/mcp",
+      "headers": { "Authorization": "Bearer <your token>" }
+    }
+  }
+}
+```
+
+</Tab>
+<Tab value="Codex">
+
+In `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.quicksilver]
+url = "http://127.0.0.1:47817/c/codex/mcp"
+http_headers = { Authorization = "Bearer <your token>" }
+```
+
+</Tab>
+<Tab value="Gemini CLI">
+
+In `~/.gemini/settings.json`:
+
+```json
+{
+  "mcpServers": {
+    "quicksilver": {
+      "httpUrl": "http://127.0.0.1:47817/c/gemini-cli/mcp",
+      "headers": { "Authorization": "Bearer <your token>" }
+    }
+  }
+}
+```
+
+</Tab>
+<Tab value="Claude Desktop">
+
+For clients that start a command instead of calling a URL, Quicksilver's own executable carries MCP over stdin and stdout with `mcp` (the dialog shows its full path); `--client <name>` says which agent it carries. Quicksilver must be running; the command reads the address and token itself.
+
+```json
+{
+  "mcpServers": {
+    "quicksilver": {
+      "command": "/Applications/Quicksilver.app/Contents/MacOS/quicksilver",
+      "args": ["mcp", "--client", "claude-desktop"]
+    }
+  }
+}
+```
+
+</Tab>
+</Tabs>
+
+Any other MCP client works too: give it `http://127.0.0.1:47817/c/<a-name>/mcp` and the `Authorization` header, and it shows up under that name.
+
+## Connected agents
+
+**Connected agents** lists every agent that has called Quicksilver, most recent first: the name it was set up under, what the client says it is (`claude-code 2.1.4`), how many calls it made, the last tool it used, and when. A green dot means it was active in the last two minutes. **Forget** removes one from the list; it reappears if it calls again. The list is kept in `agents.json` in the data directory.
+
+The setup is kept in `mcp.json` in the [data directory](/docs/concepts/where-data-lives), readable only by you.
+
+## What agents can do
+
+| Tool | What it does |
+| --- | --- |
+| `list_connections` | The connections agents may use: name, engine, host, port, user and database, and what agents may do with each. A connection can then be named by its name, or by its host (`db.example.com`, `host:port`, `user@host`). |
+| `search_tables` | Tables and views by name across the databases Quicksilver has indexed; `schema.name` narrows it. |
+| `describe_table` | Columns, types, nullability, defaults, the primary key, and foreign keys both ways. |
+| `related_tables` | Tables one or two foreign keys away, with the join condition for each. |
+| `run_query` | A read-only query; up to `max_rows` rows back, the full result in Quicksilver. |
+| `explain_query` | The engine's plan, without running the query. |
+| `show_in_app` | Opens SQL in a new Quicksilver tab for you, and runs it there if it only reads. |
+| `search_history` | Queries run before, by you or by agents, on connections agents may use. |
+| `list_favourites`, `run_favourite`, `save_favourite` | Your saved queries: read them, run one by name, or save a useful one for you. |
+| `propose_write` | A change, for you to approve or decline in Quicksilver. Only on connections set to ask for writes. |
+
+Some things to ask your agent:
+
+- "Using Quicksilver, find why checkout got slow on prod: look at the orders tables and explain the slowest query."
+- "In Quicksilver, show me the customers who ordered more than five times this month."
+- "Write a migration that adds an index for this query, and propose it in Quicksilver so I can review it."
+
+## Troubleshooting
+
+- **"Quicksilver is not running"** (from `quicksilver mcp`): start Quicksilver; agents connect through the running app.
+- **"Quicksilver's agent access is off"**: click **Agents** in the title bar and switch on **Let agents connect**.
+- **"agents are off for …"**: the agent asked for a connection you have not opened to agents; change it under **Agents**, **Access**.
+- **"the user does not let agents …"**: a rule under **What agents may do** is off.
+- **"needs a password Quicksilver has not saved"**: connect to it in Quicksilver once; agents can then use the password you typed for the rest of the session.
+- **Port 47817 is in use**: another program holds it. The dialog says so.

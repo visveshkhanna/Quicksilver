@@ -15,7 +15,7 @@ use crate::files::move_aside;
 use crate::{Notice, Recovered};
 
 /// The schema version this build writes (`PRAGMA user_version`).
-pub const STATE_VERSION: i64 = 2;
+pub const STATE_VERSION: i64 = 3;
 
 /// How many history entries are kept; older ones are dropped.
 pub const HISTORY_LIMIT: i64 = 10_000;
@@ -80,6 +80,11 @@ ALTER TABLE saved_queries ADD COLUMN run_count INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE saved_queries ADD COLUMN last_run_ms INTEGER;
 ";
 
+/// History says who ran each script: the user, or an AI agent by name.
+const SCHEMA_V3: &str = "
+ALTER TABLE history ADD COLUMN source TEXT;
+";
+
 /// One script that was run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export)]
@@ -101,10 +106,26 @@ pub struct HistoryEntry {
     pub rows: Option<i64>,
     /// The error that stopped it, if one did.
     pub error: Option<String>,
+    /// Who ran it: `None` for the user, or the AI agent's name (`Claude
+    /// Code`) for a run through Quicksilver's MCP server.
+    pub source: Option<String>,
     /// How many runs this entry stands for: with [`HistoryQuery::grouped`],
     /// identical runs (same script, connection and database) are one entry,
     /// the newest; otherwise 1.
     pub runs: i64,
+}
+
+/// What deleting a profile would take with it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileUsage {
+    /// Its favourites.
+    #[ts(type = "number")]
+    pub favourites: u64,
+    /// Its history entries.
+    #[ts(type = "number")]
+    pub history: u64,
 }
 
 /// A run to add to history.
@@ -125,6 +146,9 @@ pub struct NewHistoryEntry {
     pub rows: Option<i64>,
     /// See [`HistoryEntry::error`].
     pub error: Option<String>,
+    /// See [`HistoryEntry::source`].
+    #[serde(default)]
+    pub source: Option<String>,
 }
 
 /// Which history to list, newest first.
@@ -364,6 +388,13 @@ impl State {
                 ))
                 .map_err(Failure::from_sql)?;
         }
+        if version < 3 {
+            self.conn
+                .execute_batch(&format!(
+                    "BEGIN; {SCHEMA_V3} PRAGMA user_version = 3; COMMIT;"
+                ))
+                .map_err(Failure::from_sql)?;
+        }
         Ok(())
     }
 
@@ -374,8 +405,8 @@ impl State {
     pub fn add_history(&self, entry: &NewHistoryEntry) -> Result<i64> {
         self.conn
             .execute(
-                "INSERT INTO history (profile_id, database, sql, started_ms, elapsed_ms, rows, error)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                "INSERT INTO history (profile_id, database, sql, started_ms, elapsed_ms, rows, error, source)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 params![
                     entry.profile_id,
                     entry.database,
@@ -383,7 +414,8 @@ impl State {
                     entry.started_ms,
                     entry.elapsed_ms,
                     entry.rows,
-                    entry.error
+                    entry.error,
+                    entry.source
                 ],
             )
             .map_err(sql_error)?;
@@ -404,18 +436,18 @@ impl State {
         let sql = if query.grouped == Some(true) {
             format!(
                 "SELECT h.id, h.profile_id, h.database, h.sql, h.started_ms, h.elapsed_ms,
-                        h.rows, h.error, g.runs
+                        h.rows, h.error, g.runs, h.source
                  FROM history h
                  JOIN (SELECT max(id) AS id, count(*) AS runs FROM history
                        WHERE {FILTER}
-                       GROUP BY profile_id, database, sql
+                       GROUP BY profile_id, database, sql, coalesce(source, '')
                        HAVING ?4 IS NULL OR max(id) < ?4) g ON g.id = h.id
                  ORDER BY h.id DESC
                  LIMIT ?5"
             )
         } else {
             format!(
-                "SELECT id, profile_id, database, sql, started_ms, elapsed_ms, rows, error, 1
+                "SELECT id, profile_id, database, sql, started_ms, elapsed_ms, rows, error, 1, source
                  FROM history
                  WHERE {FILTER} AND (?4 IS NULL OR id < ?4)
                  ORDER BY id DESC
@@ -443,6 +475,7 @@ impl State {
                         rows: row.get(6)?,
                         error: row.get(7)?,
                         runs: row.get(8)?,
+                        source: row.get(9)?,
                     })
                 },
             )
@@ -788,22 +821,32 @@ impl State {
         rows.collect::<rusqlite::Result<_>>().map_err(sql_error)
     }
 
-    /// Forgets what belongs to a deleted profile: its catalog cache, its
-    /// saved queries and its tabs' connection (the tabs' text is kept).
+    /// What deleting profile `profile_id` would take with it, besides its
+    /// open tabs: its favourites and its history.
+    pub fn profile_usage(&self, profile_id: &str) -> Result<ProfileUsage> {
+        let count = |sql: &str| -> Result<u64> {
+            self.conn
+                .query_row(sql, [profile_id], |row| row.get::<_, i64>(0))
+                .map(|n| u64::try_from(n).unwrap_or(0))
+                .map_err(sql_error)
+        };
+        Ok(ProfileUsage {
+            favourites: count("SELECT count(*) FROM saved_queries WHERE profile_id = ?1")?,
+            history: count("SELECT count(*) FROM history WHERE profile_id = ?1")?,
+        })
+    }
+
+    /// Forgets everything that belongs to a deleted profile: its catalog
+    /// cache, favourites, history and tabs.
     pub fn forget_profile(&mut self, profile_id: &str) -> Result<()> {
         let tx = self.conn.transaction().map_err(sql_error)?;
-        tx.execute("DELETE FROM catalog WHERE profile_id = ?1", [profile_id])
+        for table in ["catalog", "saved_queries", "history", "buffers"] {
+            tx.execute(
+                &format!("DELETE FROM {table} WHERE profile_id = ?1"),
+                [profile_id],
+            )
             .map_err(sql_error)?;
-        tx.execute(
-            "DELETE FROM saved_queries WHERE profile_id = ?1",
-            [profile_id],
-        )
-        .map_err(sql_error)?;
-        tx.execute(
-            "UPDATE buffers SET profile_id = NULL, database = NULL WHERE profile_id = ?1",
-            [profile_id],
-        )
-        .map_err(sql_error)?;
+        }
         tx.commit().map_err(sql_error)
     }
 }
@@ -888,6 +931,7 @@ mod tests {
             elapsed_ms: Some(3),
             rows: Some(1),
             error: None,
+            source: None,
         }
     }
 
@@ -1084,6 +1128,29 @@ mod tests {
             ..HistoryQuery::default()
         })?;
         assert_eq!(page.iter().map(|e| e.started_ms).collect::<Vec<_>>(), [2]);
+        Ok(())
+    }
+
+    #[test]
+    fn history_says_which_agent_ran_a_script() -> Result<()> {
+        let state = State::in_memory()?;
+        state.add_history(&run("select 1", Some("a"), 1))?;
+        state.add_history(&NewHistoryEntry {
+            source: Some("Claude Code".into()),
+            ..run("select 1", Some("a"), 2)
+        })?;
+        let grouped = state.history(&HistoryQuery {
+            grouped: Some(true),
+            ..HistoryQuery::default()
+        })?;
+        // The same script from the user and from an agent are two entries.
+        assert_eq!(
+            grouped
+                .iter()
+                .map(|e| e.source.as_deref())
+                .collect::<Vec<_>>(),
+            [Some("Claude Code"), None]
+        );
         Ok(())
     }
 

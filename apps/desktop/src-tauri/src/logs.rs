@@ -37,7 +37,7 @@ pub fn init(root: &Path) -> Option<WorkerGuard> {
     };
     let (file, guard) = tracing_appender::non_blocking(appender);
     let filter = EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| EnvFilter::new("warn,quicksilver_lib=info,ui=info,qs_service=info,qs_store=info,qs_drivers=info,qs_io=info,qs_net=info"));
+        .unwrap_or_else(|_| EnvFilter::new("warn,quicksilver_lib=info,ui=info,qs_mcp=info,qs_service=info,qs_store=info,qs_drivers=info,qs_io=info,qs_net=info"));
     let writer = file.and(std::io::stderr.with_filter(|_| cfg!(debug_assertions)));
     let installed = tracing_subscriber::fmt()
         .with_env_filter(filter)

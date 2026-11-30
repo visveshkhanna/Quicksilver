@@ -6,18 +6,18 @@ import { mockIPC } from '@tauri-apps/api/mocks'
 import engines from '../ipc/generated/engines.json'
 import type {
   CatalogEntry,
-  DbeaverCandidate,
-  DbeaverImport,
-  DbeaverScan,
   HistoryEntry,
   HistoryQuery,
+  ImportCandidate,
+  ImportResult,
+  ImportScan,
   Notice,
   Profile,
   ProfileFields,
   QueryFields,
   SavedQuery,
 } from '../ipc/store'
-import type { Column, CreateObject, RunEvent } from '../ipc/types'
+import type { AgentClient, Column, CreateObject, McpStatus, RunEvent } from '../ipc/types'
 
 /** Encodes rows as the Rust side's binary page (see `src/ipc/page.ts`). */
 export function encodePage(
@@ -86,6 +86,8 @@ export function profile(id: string, name: string, over: Partial<ProfileFields> =
     options: {},
     auth: { kind: 'saved' },
     mode: 'readWrite',
+    agents: 'off',
+    agentsSeePersonal: false,
     createdMs: 1,
     updatedMs: 1,
     ...over,
@@ -151,12 +153,33 @@ export function fakeBackend({
   notices = [] as Notice[],
   /** Whether the tour was seen before; most tests do not want it popping up. */
   tourSeen = true,
+  /** Agents that have connected before. */
+  agentClients = [] as AgentClient[],
 } = {}) {
   const calls: Call[] = []
   const buffers = new Map<string, unknown>()
   const layout = new Map<string, unknown>(tourSeen ? [['tourSeen', true]] : [])
   const saved = new Map<string, string>()
   const history: HistoryEntry[] = []
+  const mcp: McpStatus = {
+    enabled: false,
+    running: false,
+    url: 'http://127.0.0.1:47817/mcp',
+    token: 'qs-secret-token',
+    command: '/Applications/Quicksilver.app/Contents/MacOS/quicksilver',
+    error: null as string | null,
+    rules: {
+      schema: true,
+      queries: true,
+      history: true,
+      favourites: true,
+      saveFavourites: true,
+      openTabs: true,
+      proposeWrites: true,
+      maxRows: 1000,
+    },
+    clients: agentClients,
+  }
   let queries: SavedQuery[] = []
   let nextSession = 1
   /** Sessions the "server" has closed: every use fails with `closed`. */
@@ -344,6 +367,37 @@ export function fakeBackend({
         return null
       case 'sample_database':
         return '/data/sample/shop.db'
+      case 'mcp_status':
+        return { ...mcp }
+      case 'mcp_set_enabled':
+        mcp.enabled = args.enabled as boolean
+        mcp.running = mcp.enabled
+        return { ...mcp }
+      case 'mcp_new_token':
+        mcp.token = 'qs-new'
+        return { ...mcp }
+      case 'mcp_set_rules':
+        mcp.rules = args.rules as typeof mcp.rules
+        return { ...mcp }
+      case 'agent_forget':
+        mcp.clients = mcp.clients.filter((c) => c.id !== args.id)
+        return { ...mcp }
+      case 'delete_profile': {
+        const at = profiles.findIndex((p) => p.id === args.id)
+        if (at >= 0) profiles.splice(at, 1)
+        queries = queries.filter((q) => q.profileId !== args.id)
+        history.splice(0, history.length, ...history.filter((h) => h.profileId !== args.id))
+        return null
+      }
+      case 'profile_usage':
+        return {
+          favourites: queries.filter((q) => q.profileId === args.id).length,
+          history: history.filter((h) => h.profileId === args.id).length,
+        }
+      case 'open_link':
+        return null
+      case 'agent_answer':
+        return null
       case 'statement_at': {
         // Statements end at `;`: the one the cursor is in, trimmed.
         const script = args.script as string
@@ -372,6 +426,7 @@ export function fakeBackend({
             rows: 1,
             error: /error/i.test(script) ? 'column "error" does not exist' : null,
             runs: 1,
+            source: null,
           })
         }
         // A read-write connection asks before a schema change.
@@ -529,10 +584,10 @@ export function fakeBackend({
   }
 }
 
-// --- DBeaver import (`dbeaver_scan`, `dbeaver_import`) ---------------------
+// --- Import from other clients (`import_sources`, `import_scan`, `import_connections`) --
 
-/** What the fake `dbeaver_scan` finds: two importable connections, one that is not, and one with no driver yet. */
-export const DBEAVER_CANDIDATES: DbeaverCandidate[] = [
+/** What the fake `import_scan` finds in DBeaver: two importable connections, one that is not, and one with no driver yet. */
+export const DBEAVER_CANDIDATES: ImportCandidate[] = [
   {
     key: 'General/pg-orders',
     name: 'Orders',
@@ -598,29 +653,31 @@ const DBEAVER_FIELDS: Record<string, Partial<ProfileFields>> = {
   },
 }
 
-/** Answers the DBeaver commands; imported profiles are added to `profiles`. */
+/** Answers the import commands (DBeaver is the one client); imported profiles are added to `profiles`. */
 function fakeDbeaver(
   cmd: string,
   args: Record<string, unknown>,
   profiles: Profile[],
   newId: () => string,
 ): { handled: boolean; value?: unknown } {
-  const imported = (c: DbeaverCandidate) => profiles.some((p) => p.name === c.name)
+  const imported = (c: ImportCandidate) => profiles.some((p) => p.name === c.name)
   switch (cmd) {
-    case 'dbeaver_scan':
+    case 'import_sources':
+      return { handled: true, value: [{ source: 'dbeaver', name: 'DBeaver', found: true }] }
+    case 'import_scan':
       return {
         handled: true,
         value: {
           found: true,
-          workspaces: ['/Users/test/Library/DBeaverData/workspace6'],
+          locations: ['/Users/test/Library/DBeaverData/workspace6'],
           candidates: DBEAVER_CANDIDATES.map((c) => ({ ...c, alreadyImported: imported(c) })),
           notes: [
             'Orders uses an SSH tunnel, which Quicksilver cannot import yet; it is imported without it',
           ],
-        } satisfies DbeaverScan,
+        } satisfies ImportScan,
       }
-    case 'dbeaver_import': {
-      const result: DbeaverImport = { imported: [], skipped: [] }
+    case 'import_connections': {
+      const result: ImportResult = { imported: [], skipped: [] }
       for (const key of args.keys as string[]) {
         const c = DBEAVER_CANDIDATES.find((x) => x.key === key)
         if (!c) result.skipped.push({ name: key, reason: "it is no longer in DBeaver's files" })

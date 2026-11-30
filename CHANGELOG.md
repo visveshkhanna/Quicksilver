@@ -8,7 +8,24 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
-- A welcome page on first launch: import from DBeaver, connect (paste a
+- AI agents over MCP: Claude Code, Cursor, VS Code, Windsurf, Codex,
+  Gemini CLI and Claude Desktop can use Quicksilver's connections through a
+  built-in MCP server (Streamable HTTP on `127.0.0.1` with a token, or
+  `quicksilver mcp` over stdio). **Agents** in the title bar sets it up:
+  off until turned on; per connection Off, Read, Ask for writes, or Allow
+  anything (behind a warning); rules for what agents may do (schema,
+  queries, history, favourites, opening tabs, proposed writes, rows per
+  query); the agents that have connected, each named exactly through a URL
+  of its own (`/c/<agent>/mcp`); and each client's setup to copy. Reads run
+  on a session the database keeps read-only, proposed writes run only if
+  approved in the app, personal-looking columns are masked unless allowed,
+  and every agent query shows live in a tab of the agent's own and in
+  history under its name. Agents can name a connection by its host
+  (`host:port`, `user@host`) as well as its name.
+- About Quicksilver, from the app menu, the palette or the version in the
+  status bar: the version, update checks and installs, and project links.
+  Check for Updates… is in the app menu too.
+- A welcome page on first launch: import from other clients (DBeaver), connect (paste a
   URL or fill in the fields), or try the sample shop, a SQLite database of
   customers, products and orders made on the spot. A five-step tour of the
   keys worth knowing follows the first connection, once; **Take the tour**
@@ -175,6 +192,11 @@ All notable changes are recorded here. The format follows
 
 ### Changed
 
+- Importing connections is now Import from other clients, with DBeaver as
+  the first client; more can be added without changing the dialog.
+- Deleting a connection also deletes its favourites and history and closes
+  its tabs, after saying how many of each go with it.
+
 - Releases are not code-signed (Quicksilver has no Apple or Microsoft
   certificate); their notes and the docs say how to open them the first
   time. Only tags with a suffix are pre-releases now, so the updater can
@@ -233,6 +255,12 @@ All notable changes are recorded here. The format follows
 
 ### Fixed
 
+- The tour's highlight stays inside the window, instead of being cut off at
+  its edge or drawn over the status bar.
+- The updater no longer pulls in the `zip` crate (open advisories); Tauri 2
+  updates do not need it.
+- The updater's HTTP client is given the TLS provider Quicksilver already
+  uses, instead of panicking when it first checks for an update.
 - SQLite URLs with a Windows path (`sqlite:///C:/…`, `sqlite://C:/…`,
   backslashes) name the right file, a host names a Windows share
   (`\\server\share`), and the connection form writes Windows paths back

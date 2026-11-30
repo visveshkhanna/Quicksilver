@@ -19,7 +19,7 @@ afterEach(() => {
 })
 
 describe('first run', () => {
-  it('offers three ways to start, and the sample shop opens with a query run', async () => {
+  it('offers ways to start, agents among them, and the sample shop opens with a query run', async () => {
     const backend = fakeBackend({ profiles: [], catalog: [], tourSeen: false })
     await boot()
     const user = userEvent.setup()
@@ -27,6 +27,7 @@ describe('first run', () => {
     expect(await screen.findByRole('heading', { name: 'Welcome to Quicksilver' })).toBeTruthy()
     expect(await screen.findByRole('button', { name: /Import 2 connections from DBeaver/ })).toBeTruthy()
     expect(screen.getByRole('button', { name: /Connect to a database/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Let AI agents use your databases/ })).toBeTruthy()
 
     await user.click(screen.getByRole('button', { name: /Try the sample shop/ }))
     await waitFor(() => expect(backend.called('run')).toHaveLength(1))
@@ -39,7 +40,7 @@ describe('first run', () => {
     // The tour starts, once, and Escape ends it for good.
     const title = (t = '') => t.replaceAll('Mod', 'Ctrl')
     const first = await screen.findByRole('dialog', { name: title(TOUR[0]?.title) })
-    expect(within(first).getByText('1 of 5')).toBeTruthy()
+    expect(within(first).getByText(`1 of ${TOUR.length}`)).toBeTruthy()
     await waitFor(() =>
       expect(document.activeElement).toBe(within(first).getByRole('button', { name: 'Next' })),
     )

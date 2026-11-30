@@ -19,6 +19,7 @@ qs-drivers = { path = "crates/qs-drivers" }
 qs-store = { path = "crates/qs-store" }
 qs-io = { path = "crates/qs-io" }
 qs-service = { path = "crates/qs-service" }
+qs-mcp = { path = "crates/qs-mcp" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -38,7 +39,10 @@ tauri = { version = "~2.11", features = [] }
 tauri-build = { version = "~2.6", features = [] }
 tauri-plugin-dialog = "~2.7"
 tauri-plugin-clipboard-manager = "~2.3"
-tauri-plugin-updater = "~2.12"
+# Without `zip`: it only unpacks Tauri 1-style Windows archives, and pulls in
+# a zip crate with open advisories. Tauri 2 updates are plain installers
+# (and .tar.gz on macOS, which needs no feature).
+tauri-plugin-updater = { version = "~2.12", default-features = false, features = ["rustls-tls", "system-proxy"] }
 tauri-plugin-process = "~2.3"
 
 [workspace.lints.rust]

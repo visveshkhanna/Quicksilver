@@ -11,6 +11,7 @@ webview.
 ```text
 apps/desktop/src          React UI (features/, app/, ipc/, keymap/)
 apps/desktop/src-tauri    Tauri shell: thin commands that call qs-service
+crates/qs-mcp             the MCP server agents use: tools, safety, Streamable HTTP
 crates/qs-service         the one API the UI reaches: sessions, results, cancel
 crates/qs-io              import and export
 crates/qs-store           profiles, saved passwords, history, layout, catalog cache
@@ -48,7 +49,12 @@ it, stop and raise it.
    rendered string and a type tag) through `qs-service`.
 8. **Rows stay in Rust.** The grid fetches only the visible window, as binary
    pages; the UI never holds a whole result.
-9. **No telemetry.** The only request the app makes on its own is the update
+9. **Agents see only what the user allows, and never write on their own.**
+   A connection is invisible to MCP clients until its profile allows agents;
+   their reads run on a session the database keeps read-only; a write runs
+   only after the user approves its statements in the app. Every agent query
+   is shown in the app and kept in history under the agent's name.
+10. **No telemetry.** The only request the app makes on its own is the update
    check, and it can be turned off.
 
 ## Clean room
@@ -126,6 +132,8 @@ passwords.json  saved passwords, encrypted with the key in passwords.key
 passwords.key   the per-install key; both files are readable only by the user
 state.db        history, saved queries, tab buffers, layout, catalog cache
 logs/           quicksilver.<date>.log, one a day, the last seven kept
+mcp.json        the MCP server: on or off, port, bearer token, agent rules (0600)
+agents.json     the agents that have connected, most recent first
 ```
 
 Deleting `passwords.key` makes every saved password unreadable; each is then

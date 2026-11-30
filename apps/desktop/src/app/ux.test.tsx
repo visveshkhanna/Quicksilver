@@ -9,7 +9,17 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { formatMs } from '../lib/target'
-import { boot, newTab, resetApp, setTabText, setTheme, toggleDeleteRows, useApp } from '../state/app'
+import {
+  askDeleteProfile,
+  boot,
+  newTab,
+  resetApp,
+  setTabText,
+  setTheme,
+  toggleDeleteRows,
+  useApp,
+} from '../state/app'
+import { addFavourite } from '../state/favourites'
 import { databaseEntry, fakeBackend, profile } from '../test/backend'
 import { App } from './App'
 
@@ -99,6 +109,25 @@ describe('connections', () => {
     const id = useApp.getState().profiles[0]?.id
     expect(front().profileId).toBe(id)
     expect(useApp.getState().current).toBe(`c:${id}`)
+  })
+})
+
+describe('deleting a connection', () => {
+  it('says what goes with it, then closes its tabs and forgets its favourites and history', async () => {
+    const { user, backend } = await start({ profiles: [pg, profile('other', 'other-pg')], catalog })
+    act(() => void newTab({ profileId: 'pg', database: 'quicksilver_dev' }, 'select 1'))
+    act(() => void newTab({ profileId: 'pg', database: null }, 'select 2'))
+    act(() => void newTab({ profileId: 'other', database: null }, 'select 3'))
+    await act(() => addFavourite('select 1', 'pg', null, 'mine'))
+    await act(() => askDeleteProfile('pg'))
+    const confirm = await screen.findByRole('dialog', { name: 'Delete prod-pg?' })
+    expect(confirm.textContent).toContain('2 open tabs (closed) and 1 favourite.')
+    act(() => within(confirm).getByRole('button', { name: 'Delete connection' }).focus())
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(backend.called('delete_profile')).toHaveLength(1))
+    await waitFor(() => expect(useApp.getState().tabs.map((t) => t.sql)).toEqual(['select 3']))
+    expect(useApp.getState().favourites).toEqual([])
+    expect(useApp.getState().profiles.map((p) => p.id)).toEqual(['other'])
   })
 })
 

@@ -20,8 +20,9 @@ pub async fn create(path: &Path) -> Result<()> {
         return Err(Error::config(format!("{} already exists", path.display())));
     }
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|err| Error::storage(format!("could not create {}: {err}", parent.display())))?;
+        std::fs::create_dir_all(parent).map_err(|err| {
+            Error::storage(format!("could not create {}: {err}", parent.display()))
+        })?;
     }
     let mut config = ConnectionConfig::new(Engine::Sqlite);
     config.path = Some(path.to_path_buf());
@@ -60,10 +61,19 @@ mod tests {
             .into_iter()
             .map(|o| o.name)
             .collect();
-        for table in ["customers", "products", "orders", "order_items", "customer_revenue"] {
+        for table in [
+            "customers",
+            "products",
+            "orders",
+            "order_items",
+            "customer_revenue",
+        ] {
             assert!(names.iter().any(|n| n == table), "{table} in {names:?}");
         }
-        let fks = service.foreign_keys(session, "main").await.expect("foreign keys");
+        let fks = service
+            .foreign_keys(session, "main")
+            .await
+            .expect("foreign keys");
         assert!(fks.len() >= 3, "{fks:?}");
     }
 }

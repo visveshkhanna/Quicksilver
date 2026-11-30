@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
+import { Icon } from '../../app/icons'
 import { Button, ColorDot, Modal } from '../../app/ui'
 import {
   type Auth,
@@ -10,7 +11,7 @@ import {
   type SslMode,
   testConnection,
 } from '../../ipc/store'
-import type { Engine } from '../../ipc/types'
+import type { AgentAccess, Engine } from '../../ipc/types'
 import { availableEngines, engineInfo } from '../../lib/engines'
 import { chooseFile } from '../../lib/files'
 import { COLORS } from '../../lib/target'
@@ -26,6 +27,7 @@ import {
   say,
   useApp,
 } from '../../state/app'
+import { ConfirmFullAccess } from '../agents/FullAccess'
 import { allPaths, buildTree } from '../navigator/projects'
 import { formatUrl } from './url'
 
@@ -41,6 +43,26 @@ const MODES: { id: Mode; label: string; detail: string }[] = [
   { id: 'readOnly', label: 'Read-only', detail: 'Writes are refused by the database connection itself.' },
   { id: 'readWrite', label: 'Read-write', detail: 'Reads and writes.' },
   { id: 'full', label: 'Full', detail: 'Reads, writes and schema changes, without extra prompts.' },
+]
+
+const AGENTS: { id: AgentAccess; label: string; detail: string }[] = [
+  { id: 'off', label: 'Off', detail: 'AI agents do not see this connection.' },
+  {
+    id: 'readOnly',
+    label: 'Read',
+    detail: 'Agents query it on a session the database keeps read-only. You see every query.',
+  },
+  {
+    id: 'askForWrites',
+    label: 'Read, and ask me for writes',
+    detail: 'Agents may also propose changes; each runs only if you approve it here.',
+  },
+  {
+    id: 'full',
+    label: 'Allow anything',
+    detail:
+      'Agents run any statement, writes and DROP TABLE included, without asking. Only for databases you can throw away.',
+  },
 ]
 
 type AuthChoice = 'saved' | 'none' | 'command'
@@ -61,6 +83,8 @@ function blank(): ProfileFields {
     options: {},
     auth: { kind: 'saved' },
     mode: 'readWrite',
+    agents: 'off',
+    agentsSeePersonal: false,
   }
 }
 
@@ -120,6 +144,7 @@ export function ConnectionForm({
   })
   const [section, setSection] = useState<'connection' | 'security' | 'behaviour'>('connection')
   const [password, setPassword] = useState('')
+  const [riskyAgents, setRiskyAgents] = useState(false)
   const [forget, setForget] = useState(false)
   const [command, setCommand] = useState(() =>
     existing?.auth.kind === 'command'
@@ -177,6 +202,8 @@ export function ConnectionForm({
         project: f.project,
         color: f.color,
         mode: f.mode,
+        agents: f.agents,
+        agentsSeePersonal: f.agentsSeePersonal,
         // A URL with a password saves it; one without keeps the chosen source.
         auth: parsed.password !== null ? { kind: 'saved' } : f.auth,
       }))
@@ -560,6 +587,50 @@ export function ConnectionForm({
                     </span>
                   </label>
                 ))}
+              </div>
+              <Label>AI agents</Label>
+              <div className="flex flex-col gap-1.5" role="radiogroup" aria-label="AI agents">
+                {AGENTS.map((a) => (
+                  <label key={a.id} className="flex items-start gap-2">
+                    <input
+                      type="radio"
+                      name="agents"
+                      checked={fields.agents === a.id}
+                      onChange={() => (a.id === 'full' ? setRiskyAgents(true) : set('agents', a.id))}
+                      className="mt-1"
+                    />
+                    <span className={a.id === 'full' ? 'text-danger' : undefined}>
+                      {a.id === 'full' && <Icon name="warning" className="mr-1 inline-block align-[-2px]" />}
+                      {a.label} <span className="text-[12px] text-muted">{a.detail}</span>
+                    </span>
+                  </label>
+                ))}
+                {riskyAgents && (
+                  <ConfirmFullAccess
+                    name={fields.name || 'this connection'}
+                    onCancel={() => setRiskyAgents(false)}
+                    onConfirm={() => {
+                      set('agents', 'full')
+                      setRiskyAgents(false)
+                    }}
+                  />
+                )}
+                {fields.agents !== 'off' && (
+                  <label className="mt-0.5 flex items-start gap-2 text-[12px]">
+                    <input
+                      type="checkbox"
+                      checked={fields.agentsSeePersonal}
+                      onChange={(e) => set('agentsSeePersonal', e.target.checked)}
+                      className="mt-0.5"
+                    />
+                    <span>
+                      Let agents see personal data{' '}
+                      <span className="text-muted">
+                        (otherwise emails, phone numbers, passwords and tokens are masked)
+                      </span>
+                    </span>
+                  </label>
+                )}
               </div>
               <Label>Colour</Label>
               <div className="flex items-center gap-1.5" role="radiogroup" aria-label="Colour">

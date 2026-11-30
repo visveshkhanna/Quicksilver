@@ -13,9 +13,10 @@ export type UpdateState =
   | { status: 'downloading'; version: string; percent: number | null }
   | { status: 'ready'; version: string }
 
-export const useUpdate = create<UpdateState & { automatic: boolean }>(() => ({
+export const useUpdate = create<UpdateState & { automatic: boolean; checkedMs: number | null }>(() => ({
   status: 'idle',
   automatic: true,
+  checkedMs: null,
 }))
 
 /** What the updater needs from Tauri; tests swap in their own. */
@@ -45,7 +46,7 @@ async function tauriUpdater(): Promise<Updater> {
 export function setUpdater(next: Updater | null) {
   updater = next
   pending = null
-  useUpdate.setState({ status: 'idle' })
+  useUpdate.setState({ status: 'idle', checkedMs: null })
 }
 
 const set = (state: UpdateState) => useUpdate.setState(state, false)
@@ -61,6 +62,7 @@ export async function checkForUpdate(manual = false) {
   try {
     updater ??= await tauriUpdater()
     pending = await updater.check()
+    useUpdate.setState({ checkedMs: Date.now() })
     if (pending) {
       set({ status: 'available', version: pending.version, notes: pending.body ?? null })
       if (manual) say(`Quicksilver ${pending.version} is available.`)

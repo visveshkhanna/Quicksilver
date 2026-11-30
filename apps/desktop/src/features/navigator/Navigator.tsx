@@ -12,10 +12,10 @@ import { copyText } from '../../lib/clipboard'
 import { engineInfo } from '../../lib/engines'
 import { COLORS } from '../../lib/target'
 import {
+  askDeleteProfile,
   askDisconnect,
   createFolder,
   deleteFolder,
-  deleteProfile,
   ensureSession,
   errorText,
   indexProfile,
@@ -344,7 +344,9 @@ export function Navigator() {
             New connection from a URL…
           </DropItem>
           <DropItem onSelect={() => askFolderName(null)}>New folder…</DropItem>
-          <DropItem onSelect={() => openDialog({ kind: 'importDbeaver' })}>Import from DBeaver…</DropItem>
+          <DropItem onSelect={() => openDialog({ kind: 'importConnections' })}>
+            Import from other clients…
+          </DropItem>
         </DropMenu>
       </div>
       {filter !== '' && reading && (
@@ -655,19 +657,7 @@ function ConnectionNode({ profile, depth }: { profile: Profile; depth: number })
             <Item onSelect={() => refreshNode(node)}>Refresh</Item>
             {connected && <Item onSelect={() => askDisconnect(profile.id)}>Disconnect</Item>}
             <Separator />
-            <Item
-              danger
-              onSelect={() =>
-                openDialog({
-                  kind: 'confirm',
-                  title: `Delete ${profile.name}?`,
-                  message:
-                    'The connection and its saved password are deleted. Its tabs stay open, without a connection.',
-                  confirmLabel: 'Delete connection',
-                  run: () => void deleteProfile(profile.id),
-                })
-              }
-            >
+            <Item danger onSelect={() => void askDeleteProfile(profile.id)}>
               Delete connection…
             </Item>
           </>
