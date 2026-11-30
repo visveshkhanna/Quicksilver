@@ -4,7 +4,7 @@ import { ident, statementTokens, tablesInScope, tokenize, wantAt } from './sqlCo
 /** `wantAt` with the cursor where `|` is. */
 function at(sql: string) {
   const cursor = sql.indexOf('|')
-  return wantAt(sql.replace('|', ''), cursor)
+  return wantAt(sql.slice(0, cursor) + sql.slice(cursor + 1), cursor)
 }
 
 describe('tokenize', () => {

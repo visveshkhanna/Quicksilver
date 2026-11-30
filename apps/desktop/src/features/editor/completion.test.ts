@@ -59,7 +59,7 @@ const source: SchemaSource = {
 
 async function complete(sql: string, explicit = false) {
   const pos = sql.indexOf('|')
-  const state = EditorState.create({ doc: sql.replace('|', '') })
+  const state = EditorState.create({ doc: sql.slice(0, pos) + sql.slice(pos + 1) })
   const result = await schemaCompletion(() => source)(new CompletionContext(state, pos, explicit))
   return result ? { from: result.from, labels: result.options.map((o) => o.label) } : null
 }
@@ -145,7 +145,7 @@ describe('keyword completion', () => {
   /** The best options for what is typed, as the editor ranks them. */
   async function best(sql: string, schema: SchemaSource | null = source) {
     const pos = sql.indexOf('|')
-    const state = EditorState.create({ doc: sql.replace('|', '') })
+    const state = EditorState.create({ doc: sql.slice(0, pos) + sql.slice(pos + 1) })
     const result = await schemaCompletion(() => schema)(new CompletionContext(state, pos, false))
     const typed = sql.slice(result?.from ?? pos, pos).toLowerCase()
     return (result?.options ?? [])

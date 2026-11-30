@@ -66,7 +66,9 @@ const fixed = (k) =>
         .join(' ');
 const row = (cells) => `| ${cells.join(' | ')} |`;
 const table = (rows) => [row(['Action', 'Keys']), row(['---', '---']), ...rows.map(row)].join('\n');
-const escape = (text) => text.replace(/</g, '&lt;').replace(/\{/g, '&#123;').replace(/\|/g, '\\|');
+// Backslashes first, so the `\|` added for pipes is not undone by one before it.
+const escape = (text) =>
+  text.replace(/\\/g, '\\\\').replace(/</g, '&lt;').replace(/\{/g, '&#123;').replace(/\|/g, '\\|');
 
 const everywhere = BINDINGS.filter((b) => !b.scope);
 const grid = BINDINGS.filter((b) => b.scope === 'grid');
