@@ -73,7 +73,7 @@ pub enum Error {
         /// What is not supported.
         message: String,
     },
-    /// Quicksilver's own files, database or the OS keychain failed.
+    /// Quicksilver's own files or database failed.
     #[error("{message}")]
     Storage {
         /// What failed, and where.

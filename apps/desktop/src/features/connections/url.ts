@@ -5,6 +5,7 @@
 
 import type { ProfileFields } from '../../ipc/store'
 import type { Engine } from '../../ipc/types'
+import { engineInfo } from '../../lib/engines'
 
 const SCHEMES: Partial<Record<Engine, string>> = {
   postgres: 'postgres',
@@ -19,8 +20,6 @@ const SCHEMES: Partial<Record<Engine, string>> = {
   snowflake: 'snowflake',
 }
 
-const FILE_ENGINES = new Set<Engine>(['sqlite', 'duckdb'])
-
 /** Percent-encodes what would end a URL part early, leaving `@` readable where it is safe. */
 function part(text: string): string {
   return encodeURIComponent(text)
@@ -29,7 +28,7 @@ function part(text: string): string {
 /** The URL for `fields`, or `''` when there is nothing to say yet. */
 export function formatUrl(fields: ProfileFields): string {
   const scheme = SCHEMES[fields.engine] ?? fields.engine
-  if (FILE_ENGINES.has(fields.engine)) {
+  if (engineInfo(fields.engine).fileBased) {
     if (!fields.path) return ''
     const path = fields.path.startsWith('/') ? fields.path : `/${fields.path}`
     return `${scheme}://${encodeURI(path)}`

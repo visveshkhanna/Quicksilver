@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { type AppInfo, appInfo } from '../ipc/commands'
-import { activeTab, dismissNotice, useApp } from '../state/app'
+import { formatMs } from '../lib/target'
+import { activeTab, clearMessage, dismissNotice, useApp } from '../state/app'
 
 /** Rows, timing, target and mode for the front tab; messages; the version. */
 export function StatusBar() {
@@ -17,7 +18,12 @@ export function StatusBar() {
   }, [])
 
   const run = tab?.run
-  const last = run?.statements[run.statements.length - 1]?.outcome
+  // The statement whose result is on show, or else the last one.
+  const shown = run?.results[run.shown]
+  const last = (
+    (shown && run?.statements.find((st) => st.resultId === shown.resultId)) ||
+    run?.statements[run.statements.length - 1]
+  )?.outcome
   const parts: string[] = []
   if (run?.status === 'running') parts.push('Running…')
   else if (last) {
@@ -26,7 +32,7 @@ export function StatusBar() {
         ? `${last.rowsAffected.toLocaleString()} affected`
         : `${last.rowsReturned.toLocaleString()} row${last.rowsReturned === 1 ? '' : 's'}${last.capped ? ' (capped)' : ''}`,
     )
-    if (run?.elapsedMs !== null && run?.elapsedMs !== undefined) parts.push(`${Math.round(run.elapsedMs)} ms`)
+    if (run?.elapsedMs !== null && run?.elapsedMs !== undefined) parts.push(formatMs(run.elapsedMs))
   }
   if (profile) parts.push(`${profile.name}${tab?.database ? `/${tab.database}` : ''}`)
   if (profile) parts.push({ readOnly: 'read-only', readWrite: 'read-write', full: 'full' }[profile.mode])
@@ -38,13 +44,21 @@ export function StatusBar() {
   return (
     <footer className="flex h-6 shrink-0 items-center gap-3 border-t border-border bg-panel px-3 text-[11px] text-muted">
       <span>{parts.join(' · ') || 'Ready'}</span>
+      {message && <span aria-hidden className="h-3 w-px shrink-0 bg-border" />}
       {message && (
-        <span role="status" className={message.error ? 'text-[#e5484d]' : ''}>
-          {message.text}
+        <span role="status" className="min-w-0 truncate">
+          <button
+            type="button"
+            title="Dismiss"
+            onClick={() => clearMessage()}
+            className={`max-w-full truncate text-left ${message.error ? 'text-danger' : ''}`}
+          >
+            {message.text}
+          </button>
         </span>
       )}
       {notice && (
-        <button type="button" onClick={() => dismissNotice(0)} className="text-[#e2a336]" title="Dismiss">
+        <button type="button" onClick={() => dismissNotice(0)} className="text-warning" title="Dismiss">
           {notice.kind === 'recovered'
             ? `${notice.file} could not be read; it was kept as ${notice.keptAs}.`
             : `${notice.file} is from a newer Quicksilver; changes are not saved to it.`}

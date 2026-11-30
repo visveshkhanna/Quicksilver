@@ -69,7 +69,7 @@ impl fmt::Display for SslMode {
 /// Everything needed to open one connection.
 ///
 /// The password is held here only while connecting; it is stored in the OS
-/// keychain, never in a profile file, and never printed by `Debug`.
+/// encrypted password store, never in a profile file, and never printed by `Debug`.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectionConfig {

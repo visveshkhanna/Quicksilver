@@ -54,8 +54,8 @@ export const deleteProfile = (id: string): Promise<void> => invoke('delete_profi
 
 /**
  * Opens a session for a saved connection, in `database` or the profile's
- * own. Rejects with `{ kind: 'passwordNeeded' }` when it uses the keychain
- * and nothing is saved; call again with the password the user typed.
+ * own. Rejects with `{ kind: 'passwordNeeded' }` when it uses a saved
+ * password and none is saved; call again with the password the user typed.
  */
 export const connectProfile = (
   id: string,
@@ -77,7 +77,7 @@ export const dbeaverScan = (): Promise<DbeaverScan> => invoke('dbeaver_scan')
 
 /**
  * Imports the DBeaver connections with these candidate `key`s. With
- * `passwords`, their DBeaver passwords go to the keychain (read again in
+ * `passwords`, their DBeaver passwords are saved, encrypted (read again in
  * Rust; they never reach the UI); otherwise they ask on connect.
  */
 export const dbeaverImport = (keys: string[], passwords: boolean): Promise<DbeaverImport> =>

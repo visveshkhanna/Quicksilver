@@ -79,7 +79,7 @@ describe('project folders', () => {
     fireEvent.contextMenu(await row('prod-pg'))
     await user.click(await screen.findByRole('menuitem', { name: 'Move to folder…' }))
     const move = await screen.findByRole('dialog', { name: 'Move prod-pg' })
-    await user.type(within(move).getByRole('textbox'), 'Personal/Side')
+    await user.type(within(move).getByRole('combobox'), 'Personal/Side')
     await user.keyboard('{Enter}')
     await waitFor(() =>
       expect(useApp.getState().profiles.find((p) => p.id === 'pg')?.project).toBe('Personal/Side'),
@@ -142,7 +142,7 @@ describe('importing from DBeaver', () => {
     await user.click(await screen.findByRole('button', { name: 'Import 2 connections from DBeaver' }))
     const dialog = await screen.findByRole('dialog', { name: 'Import from DBeaver' })
     expect(await within(dialog).findByText('Work / Client A')).toBeTruthy()
-    expect(within(dialog).getByText('elasticsearch connections are not supported')).toBeTruthy()
+    expect(within(dialog).getByText('Skipped: elasticsearch connections are not supported')).toBeTruthy()
     await user.click(within(dialog).getByRole('button', { name: 'Import 2 connections' }))
 
     await waitFor(() => expect(backend.called('dbeaver_import')).toHaveLength(1))

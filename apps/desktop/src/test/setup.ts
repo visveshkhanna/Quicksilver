@@ -1,5 +1,8 @@
 // jsdom lacks a few browser APIs the UI's libraries use.
 
+import engines from '../ipc/generated/engines.json'
+import { type EngineInfo, setEngines } from '../lib/engines'
+
 class ResizeObserverStub {
   observe() {}
   unobserve() {}
@@ -18,3 +21,6 @@ if (typeof window !== 'undefined') {
     ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as unknown as DOMRectList
   Range.prototype.getBoundingClientRect ??= () => new DOMRect()
 }
+
+// What the backend says about each engine, written by the Rust tests.
+setEngines(engines as EngineInfo[])

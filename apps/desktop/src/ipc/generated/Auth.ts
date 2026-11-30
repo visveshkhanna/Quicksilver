@@ -3,7 +3,7 @@
 /**
  * Where a profile's password comes from when it connects.
  */
-export type Auth = { "kind": "none" } | { "kind": "keychain" } | { "kind": "command", 
+export type Auth = { "kind": "none" } | { "kind": "saved" } | { "kind": "command", 
 /**
  * The program to run.
  */

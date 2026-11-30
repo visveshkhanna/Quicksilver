@@ -8,6 +8,8 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- Appearance: match the system, light or dark, from the title bar or the
+  command palette, remembered between runs. The window frame follows.
 - PostgreSQL and SQLite drivers: streamed results with a row cap that never
   rewrites the statement, cancellation, multiple statements per script, and
   catalog reads (databases, schemas, objects, columns with primary keys).
@@ -23,19 +25,20 @@ All notable changes are recorded here. The format follows
 - Saved connections with projects and marker colours, in `profiles.json`. A
   file that cannot be read is moved aside and kept; one written by a newer
   version is never rewritten.
-- Passwords in the OS keychain (Keychain Services, Credential Manager, Secret
-  Service), or from a password command such as
+- Saved passwords, encrypted with AES-256-GCM under a random per-install
+  key in `passwords.json`, readable only by the user, so connecting never
+  waits on an OS prompt. Or a password from a command such as
   `aws rds generate-db-auth-token`, run without a shell.
 - History, saved queries, editor tab buffers, layout state and a catalog
   cache for the `Mod+K` switcher, in `state.db`.
-- Development builds keep their data and keychain entries apart from the
+- Development builds keep their data and saved passwords apart from the
   installed app.
 - The app shell:
   - A navigator with every connection, grouped by project. It expands
     lazily to databases, schemas, tables, views, functions, sequences and
     columns, and has a filter and context menus.
-  - A connection form with Paste URL, Test, a password from the keychain or
-    a command, TLS mode, colour, project and mode.
+  - A connection form with Paste URL, Test, a saved password or a
+    command, TLS mode, colour, project and mode.
 - Read-only connections are enforced by the database connection itself:
   SQLite opens the file read-only, and Postgres starts every transaction
   read-only.
@@ -88,7 +91,7 @@ All notable changes are recorded here. The format follows
 - Import connections from DBeaver, offered on first run when DBeaver has
   some and at any time from the `+` menu or the command palette. Its folders
   and projects become project folders, and saved passwords go straight from
-  DBeaver's files to the OS keychain. Connections already imported are not
+  DBeaver's files to Quicksilver's encrypted ones. Connections already imported are not
   offered again.
 - Project folders nest to any depth (eight levels). Connections and folders
   can be dragged between folders, and folders can be created, renamed and
@@ -103,8 +106,23 @@ All notable changes are recorded here. The format follows
 - A file chooser for the SQLite file and the TLS root certificate.
 - JDBC URLs (`jdbc:postgresql://…?user=…&password=…`) can be pasted.
 
+- Tabs can be renamed (double-click) and show a dot while they hold unsaved
+  row changes. The empty workspace offers its commands as buttons.
+- Errors can be selected and copied, and connection errors offer Try again.
+- Shortcuts: a shortcut can be removed, and keys the editor, tab jumps or
+  the grid always take are refused.
+- Closing the window or quitting saves tab text and asks before unsaved
+  row changes are lost.
+
 ### Changed
 
+- Tabs keep their names readable: the location gives way first, and says
+  only as much as the tabs differ (nothing, the database, or connection and
+  database). The editor has room around its line numbers, and the
+  inspector lists columns without breaking names mid-word.
+- The UI learns each engine's name, quoting, default schema and abilities
+  from the backend instead of branching on the engine itself. Identifiers
+  for SQL Server are now quoted with `"` like the SQL Quicksilver generates.
 - The row cap is now 100,000 per statement, up from 1,000.
 - Result pages (`QSP2`) carry each row's place in arrival order.
 - Opening a table or view (from the navigator or `Mod+P`) shows its rows at
@@ -122,8 +140,43 @@ All notable changes are recorded here. The format follows
   and a URL that cannot be read is said beside it instead of being lost.
 - Deleting a connection asks in the app's own dialog.
 
+- A new connection is shown in the navigator and gets a query tab.
+- Disconnecting, or saving settings that reconnect, asks first when a query
+  is running or row changes are unsaved. Discard asks first too.
+- The statement that runs is flashed in the editor; running nothing says so.
+- A table's tab gives most of its height to the rows.
+- Enter on a table in the navigator opens it.
+- Picking from `Mod+K` or `Mod+P` no longer reopens a hidden navigator or
+  clears its filter.
+- Indexing reads at most two databases at once and skips any read in the
+  last hour. DBeaver's Redshift connections import as PostgreSQL.
+- Menus and dialogs stand out from the page in dark mode, dialogs open near
+  the top so switching sections does not move them, and keyboard focus has
+  one ring everywhere. Status colours are theme tokens with readable
+  contrast.
+
 ### Fixed
 
+- Indexing for `Mod+P` reads the connected database over its own
+  short-lived connection too, so it never waits behind a running query or
+  delays one.
+- A password typed and accepted is used for the rest of the run, even when
+  it was not saved, so opening another database or reconnecting does not
+  ask again.
+- Indexing many databases for `Mod+P` refreshes the cached list at most
+  twice a second instead of after every database.
+- A connection the server closed is reconnected on the next run (catalog
+  reads retry by themselves) instead of failing with "closed" until the
+  app is restarted.
+- A connection failure when running shows in the results, not only in the
+  status bar. A refused password is asked for again, with the reason.
+- Editing a multi-line value no longer drops its line breaks.
+- Status messages no longer stay forever; durations read as ms, s or min;
+  the status bar counts the result on show; an empty result says No rows.
+- Folder names cannot clash, and Move to folder suggests existing folders.
+- The toolbar and edit bar fit narrow windows; tabs scroll the active one
+  into view; long inspector values wrap at word boundaries and an empty
+  string is shown as such; the completion list closes when a query runs.
 - A cancel request that arrived after a capped statement had finished no
   longer cancels the next statement.
 - Column widths fit the header's type as well as its name, and grid lines

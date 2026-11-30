@@ -1,12 +1,12 @@
 //! What Quicksilver keeps between runs.
 //!
 //! - Connection profiles, in `profiles.json` ([`profiles`]).
-//! - Passwords, only in the OS keychain ([`secrets`]).
+//! - Passwords, encrypted in `passwords.json` with a per-install key
+//!   ([`secrets`]), never in the profiles file.
 //! - History, saved queries, editor buffers, layout and the catalog cache
 //!   for the `Mod+K` switcher, in `state.db` ([`state`]).
 //!
-//! Development builds use their own directory and keychain service
-//! ([`Channel`]). A file that cannot be read is moved aside and kept, never
+//! Development builds use their own directory ([`Channel`]). A file that cannot be read is moved aside and kept, never
 //! overwritten, and the store reports it as a [`Notice`].
 
 pub mod dirs;
@@ -15,6 +15,7 @@ pub mod profiles;
 pub mod secrets;
 pub mod state;
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -24,7 +25,7 @@ use serde::{Deserialize, Serialize};
 
 pub use dirs::{Channel, DataDir};
 pub use profiles::{Auth, Color, Mode, Profile, ProfileBook, ProfileFields};
-pub use secrets::{Keychain, MemorySecrets, Secrets};
+pub use secrets::{EncryptedFile, MemorySecrets, Secrets};
 pub use state::{
     Buffer, CatalogEntry, CatalogObject, HistoryEntry, HistoryQuery, NewHistoryEntry, SavedQuery,
     State,
@@ -84,6 +85,10 @@ pub struct Store {
     profiles: Mutex<ProfileBook>,
     state: Mutex<State>,
     secrets: Box<dyn Secrets>,
+    /// Passwords typed this run and accepted by the server, by profile id,
+    /// used without asking again whether or not they were saved. Never
+    /// written anywhere.
+    known: Mutex<HashMap<String, String>>,
     notices: Vec<Notice>,
 }
 
@@ -98,6 +103,7 @@ impl Store {
             profiles: Mutex::new(profiles),
             state: Mutex::new(state),
             secrets,
+            known: Mutex::new(HashMap::new()),
             notices: profile_notice.into_iter().chain(state_notice).collect(),
         })
     }
@@ -150,22 +156,34 @@ impl Store {
             fields: fields.clone(),
             ..current
         };
-        // The keychain first: if it fails, the profile is unchanged.
+        // The password first: if saving it fails, the profile is unchanged.
         self.apply_password(&next, &password)?;
         book.update(id, fields, now_ms())
     }
 
-    /// Deletes profile `id`, its keychain entry and what the state database
+    /// Deletes profile `id`, its saved password and what the state database
     /// holds for it.
     pub fn delete_profile(&self, id: &str) -> Result<()> {
         self.secrets.delete(id)?;
+        self.known().remove(id);
         self.book().delete(id)?;
         self.state().forget_profile(id)
     }
 
-    /// The password saved in the keychain for profile `id`, if any.
+    /// The password to connect profile `id` with: one typed and accepted
+    /// this run, else the saved one, if any.
     pub fn saved_password(&self, id: &str) -> Result<Option<String>> {
+        if let Some(password) = self.known().get(id) {
+            return Ok(Some(password.clone()));
+        }
         self.secrets.get(id)
+    }
+
+    /// Holds `password` for profile `id` until the app quits, without saving
+    /// it: one the user typed and the server accepted, so the next session
+    /// on the profile does not ask again.
+    pub fn remember_for_run(&self, id: &str, password: &str) {
+        self.known().insert(id.to_owned(), password.to_owned());
     }
 
     /// The state database. Hold the guard only for the call at hand.
@@ -181,15 +199,32 @@ impl Store {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    fn known(&self) -> MutexGuard<'_, HashMap<String, String>> {
+        self.known
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Applies `change` to `profile`'s saved password.
     fn apply_password(&self, profile: &Profile, change: &PasswordChange) -> Result<()> {
-        if profile.fields.auth != Auth::Keychain {
-            // A profile that does not use the keychain keeps nothing there.
-            return self.secrets.delete(&profile.id);
+        let id = &profile.id;
+        if profile.fields.auth != Auth::Saved {
+            // A profile that does not use a saved password keeps none.
+            self.known().remove(id);
+            return self.secrets.delete(id);
         }
         match change {
             PasswordChange::Keep => Ok(()),
-            PasswordChange::Set { password } => self.secrets.set(&profile.id, password),
-            PasswordChange::Clear => self.secrets.delete(&profile.id),
+            PasswordChange::Set { password } => {
+                self.secrets.set(id, password)?;
+                // A newly typed password replaces one remembered this run.
+                self.known().remove(id);
+                Ok(())
+            }
+            PasswordChange::Clear => {
+                self.known().remove(id);
+                self.secrets.delete(id)
+            }
         }
     }
 }
@@ -244,18 +279,18 @@ mod tests {
         Ok((dir, store))
     }
 
-    fn keychain_fields() -> ProfileFields {
+    fn saved_fields() -> ProfileFields {
         let mut fields = ProfileFields::from_config("db", &ConnectionConfig::new(Engine::Postgres));
-        fields.auth = Auth::Keychain;
+        fields.auth = Auth::Saved;
         fields
     }
 
     #[test]
-    fn passwords_go_to_the_keychain_and_follow_the_profile() -> Result<()> {
+    fn saved_passwords_follow_the_profile() -> Result<()> {
         let secrets = Arc::new(MemorySecrets::new());
         let (_dir, store) = open(Box::new(Shared(secrets.clone())))?;
         let profile = store.create_profile(
-            keychain_fields(),
+            saved_fields(),
             PasswordChange::Set {
                 password: String::new(),
             },
@@ -263,11 +298,11 @@ mod tests {
         // A blank password is saved as blank, not as "no password".
         assert_eq!(store.saved_password(&profile.id)?, Some(String::new()));
 
-        store.update_profile(&profile.id, keychain_fields(), PasswordChange::Keep)?;
+        store.update_profile(&profile.id, saved_fields(), PasswordChange::Keep)?;
         assert_eq!(secrets.get(&profile.id)?, Some(String::new()));
 
         // Switching to a password command forgets the saved password.
-        let mut command = keychain_fields();
+        let mut command = saved_fields();
         command.auth = Auth::Command {
             program: "aws".into(),
             args: vec!["rds".into(), "generate-db-auth-token".into()],
@@ -277,7 +312,7 @@ mod tests {
 
         store.update_profile(
             &profile.id,
-            keychain_fields(),
+            saved_fields(),
             PasswordChange::Set {
                 password: "p@ss".into(),
             },
@@ -289,10 +324,31 @@ mod tests {
     }
 
     #[test]
-    fn a_keychain_failure_leaves_no_half_saved_profile() -> Result<()> {
+    fn a_password_typed_this_run_is_used_until_a_new_one_is_saved() -> Result<()> {
+        let secrets = Arc::new(MemorySecrets::new());
+        let (_dir, store) = open(Box::new(Shared(secrets.clone())))?;
+        let profile = store.create_profile(saved_fields(), PasswordChange::Keep)?;
+        assert_eq!(store.saved_password(&profile.id)?, None);
+        store.remember_for_run(&profile.id, "typed");
+        assert_eq!(store.saved_password(&profile.id)?.as_deref(), Some("typed"));
+        // Remembered, not saved.
+        assert_eq!(secrets.get(&profile.id)?, None);
+        store.update_profile(
+            &profile.id,
+            saved_fields(),
+            PasswordChange::Set {
+                password: "saved".into(),
+            },
+        )?;
+        assert_eq!(store.saved_password(&profile.id)?.as_deref(), Some("saved"));
+        Ok(())
+    }
+
+    #[test]
+    fn a_failure_to_save_the_password_leaves_no_half_saved_profile() -> Result<()> {
         let (_dir, store) = open(Box::new(Failing))?;
         let err = store.create_profile(
-            keychain_fields(),
+            saved_fields(),
             PasswordChange::Set {
                 password: "x".into(),
             },
@@ -300,10 +356,10 @@ mod tests {
         assert!(matches!(err, Err(Error::Storage { .. })), "{err:?}");
         assert!(store.profiles().is_empty());
 
-        let mut plain = keychain_fields();
+        let mut plain = saved_fields();
         plain.auth = Auth::NoPassword;
         let profile = store.create_profile(plain, PasswordChange::Keep)?;
-        let mut renamed = keychain_fields();
+        let mut renamed = saved_fields();
         renamed.name = "renamed".into();
         assert!(
             store
@@ -323,7 +379,7 @@ mod tests {
     #[test]
     fn deleting_a_profile_forgets_its_state() -> Result<()> {
         let (_dir, store) = open(Box::new(MemorySecrets::new()))?;
-        let profile = store.create_profile(keychain_fields(), PasswordChange::Keep)?;
+        let profile = store.create_profile(saved_fields(), PasswordChange::Keep)?;
         store
             .state()
             .replace_databases(&profile.id, &["app".into()], 1)?;
@@ -339,7 +395,7 @@ mod tests {
     /// `apps/desktop/src/ipc/store.ts` mirrors these shapes by hand.
     #[test]
     fn json_shapes_match_the_ui_types() -> Result<()> {
-        let mut fields = keychain_fields();
+        let mut fields = saved_fields();
         fields.color = Some(Color::Purple);
         fields.auth = Auth::Command {
             program: "aws".into(),

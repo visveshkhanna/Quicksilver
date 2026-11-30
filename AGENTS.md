@@ -13,7 +13,7 @@ apps/desktop/src          React UI (features/, app/, ipc/, keymap/)
 apps/desktop/src-tauri    Tauri shell: thin commands that call qs-service
 crates/qs-service         the one API the UI reaches: sessions, results, cancel
 crates/qs-io              import and export
-crates/qs-store           profiles, keychain, history, layout, catalog cache
+crates/qs-store           profiles, saved passwords, history, layout, catalog cache
 crates/qs-drivers         one module per engine, behind cargo features
 crates/qs-net             TLS, SSH, AWS SSM, password-command auth
 crates/qs-sql             statement splitting, gates, generated SQL
@@ -39,7 +39,11 @@ it, stop and raise it.
    `TRUNCATE`, and never a multi-row `DELETE` by predicate.
 4. **Blank passwords and `@` in usernames work.** Never warn about them.
 5. **A TLS mode is honoured or refused by name**, never quietly weakened.
-6. **Passwords live in the OS keychain only**, never in a config file or log.
+6. **Saved passwords live only in the encrypted password store**
+   (`passwords.json`, AES-256-GCM, per-install key in `passwords.key`, both
+   mode 0600), never in `profiles.json`, another config file or a log, and
+   never reach the UI. The OS keychain is not used: its per-read prompts
+   made every connection ask.
 7. **Driver types never leave `qs-drivers`.** The UI receives typed cells (a
    rendered string and a type tag) through `qs-service`.
 8. **Rows stay in Rust.** The grid fetches only the visible window, as binary
@@ -62,8 +66,7 @@ pnpm check                                 # biome, tsc, vitest, version check
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace                     # no database needed
-cargo test --workspace -- --ignored        # live tests (and the keychain), needs dev/compose.yaml up
-cargo test -p qs-store -- --ignored       # round-trips the real OS keychain
+cargo test --workspace -- --ignored        # live tests, needs dev/compose.yaml up
 pnpm tauri build                           # installers in target/release/bundle
 ```
 
@@ -95,11 +98,13 @@ subdirectory for debug builds:
 
 ```text
 profiles.json   saved connections, never passwords
+passwords.json  saved passwords, encrypted with the key in passwords.key
+passwords.key   the per-install key; both files are readable only by the user
 state.db        history, saved queries, tab buffers, layout, catalog cache
 ```
 
-Passwords are in the OS keychain under the service `Quicksilver` (or
-`Quicksilver (dev)`), one entry per profile id. A file that cannot be read is
+Deleting `passwords.key` makes every saved password unreadable; each is then
+asked for again on connect. A file that cannot be read is
 renamed to `<name>.corrupt-<millis>` and reported once in the UI.
 
 Results with more than 64 MB of cell text spill their full chunks to an

@@ -88,6 +88,65 @@ impl Engine {
         matches!(self, Engine::Sqlite | Engine::Duckdb | Engine::Turso)
     }
 
+    /// How the engine quotes identifiers. SQL Server takes `"name"` as well
+    /// as `[name]` (with `QUOTED_IDENTIFIER`, its default).
+    pub fn quote_style(self) -> QuoteStyle {
+        match self {
+            Engine::Mysql | Engine::Mariadb | Engine::Clickhouse => QuoteStyle::Backtick,
+            _ => QuoteStyle::Double,
+        }
+    }
+
+    /// The schema unqualified names resolve to on a fresh connection, if the
+    /// engine has schemas.
+    pub fn default_schema(self) -> Option<&'static str> {
+        match self {
+            Engine::Postgres => Some("public"),
+            Engine::Mssql => Some("dbo"),
+            Engine::Sqlite | Engine::Duckdb | Engine::Turso => Some("main"),
+            Engine::Snowflake => Some("PUBLIC"),
+            Engine::Mysql
+            | Engine::Mariadb
+            | Engine::Clickhouse
+            | Engine::Mongodb
+            | Engine::Redis => None,
+        }
+    }
+
+    /// A schema that is never written in a name, because it is the only one
+    /// a plain connection has (SQLite's `main`). Other default schemas are
+    /// written out, since a search path can change what a bare name means.
+    pub fn implicit_schema(self) -> Option<&'static str> {
+        match self {
+            Engine::Sqlite | Engine::Turso => Some("main"),
+            _ => None,
+        }
+    }
+
+    /// Whether one server holds several databases to list and switch
+    /// between.
+    pub fn has_databases(self) -> bool {
+        !self.is_file_based() && self != Engine::Redis
+    }
+
+    /// Whether a database holds schemas that can be created. MySQL calls its
+    /// databases schemas; SQLite only attaches files.
+    pub fn has_schemas(self) -> bool {
+        matches!(
+            self,
+            Engine::Postgres | Engine::Mssql | Engine::Duckdb | Engine::Snowflake
+        )
+    }
+
+    /// Whether schema changes can be rolled back as part of a transaction.
+    /// Where they cannot, each one commits as it runs.
+    pub fn transactional_ddl(self) -> bool {
+        matches!(
+            self,
+            Engine::Postgres | Engine::Sqlite | Engine::Duckdb | Engine::Mssql | Engine::Turso
+        )
+    }
+
     /// The engine a connection URL's scheme names, if any.
     ///
     /// The scheme is matched case-insensitively, as URL schemes are.
@@ -107,6 +166,27 @@ impl Engine {
             _ => return None,
         };
         Some(engine)
+    }
+}
+
+/// How an engine quotes identifiers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub enum QuoteStyle {
+    /// `"name"`, with `"` doubled inside.
+    Double,
+    /// `` `name` ``, with `` ` `` doubled inside.
+    Backtick,
+}
+
+impl QuoteStyle {
+    /// `name`, quoted.
+    pub fn quote(self, name: &str) -> String {
+        match self {
+            QuoteStyle::Double => format!("\"{}\"", name.replace('"', "\"\"")),
+            QuoteStyle::Backtick => format!("`{}`", name.replace('`', "``")),
+        }
     }
 }
 
@@ -130,6 +210,24 @@ mod tests {
                 engine.default_port().is_none(),
                 "{engine:?}"
             );
+        }
+    }
+
+    #[test]
+    fn quoting_doubles_the_quote_character() {
+        assert_eq!(QuoteStyle::Double.quote(r#"a"b"#), r#""a""b""#);
+        assert_eq!(QuoteStyle::Backtick.quote("a`b"), "`a``b`");
+    }
+
+    #[test]
+    fn only_engines_with_schemas_have_an_implicit_one_that_is_the_default() {
+        for engine in Engine::ALL {
+            if let Some(implicit) = engine.implicit_schema() {
+                assert_eq!(engine.default_schema(), Some(implicit), "{engine:?}");
+            }
+            if engine.has_schemas() {
+                assert!(engine.default_schema().is_some(), "{engine:?}");
+            }
         }
     }
 

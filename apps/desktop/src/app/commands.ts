@@ -7,9 +7,9 @@ import { formatIn } from '../features/editor/SqlEditor'
 import { bindingFor, currentPlatform, tabJump } from '../keymap/keymap'
 import {
   activeTab,
+  askDiscardDraft,
   cancelActive,
   closeTab,
-  discardDraft,
   disconnectProfile,
   draftSize,
   errorText,
@@ -23,6 +23,7 @@ import {
   runActive,
   type State,
   say,
+  setTheme,
   togglePanel,
   useApp,
 } from '../state/app'
@@ -125,7 +126,7 @@ export const COMMANDS: readonly Command[] = [
     enabled: (s) => draftSize(activeTab(s)?.draft ?? null) > 0,
     run: () => {
       const tab = activeTab()
-      if (tab) discardDraft(tab.id)
+      if (tab) askDiscardDraft(tab.id)
     },
   },
   {
@@ -159,6 +160,18 @@ export const COMMANDS: readonly Command[] = [
     enabled: always,
     run: () => togglePanel('inspector'),
   },
+  ...(
+    [
+      ['system', 'Appearance: match the system'],
+      ['light', 'Appearance: light'],
+      ['dark', 'Appearance: dark'],
+    ] as const
+  ).map(([theme, title]) => ({
+    id: `theme-${theme}`,
+    title,
+    enabled: (s: State) => s.theme !== theme,
+    run: () => setTheme(theme),
+  })),
   {
     id: 'keyboard-shortcuts',
     title: 'Keyboard shortcuts',

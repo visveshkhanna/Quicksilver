@@ -35,9 +35,15 @@ export function Inspector() {
                     <span className="font-semibold text-fg">{c.name}</span>
                     {c.dbType}
                   </dt>
-                  <dd className="m-0 font-mono text-[12px] break-all whitespace-pre-wrap select-text">
+                  <dd
+                    className={`m-0 font-mono text-[12px] whitespace-pre-wrap select-text ${
+                      c.typeTag === 'json' || c.typeTag === 'bytes' ? 'break-all' : '[overflow-wrap:anywhere]'
+                    }`}
+                  >
                     {value === null ? (
                       <span className="text-muted italic">NULL</span>
+                    ) : value === '' ? (
+                      <span className="text-muted italic">empty string</span>
                     ) : (
                       pretty(value, c.typeTag)
                     )}
@@ -96,7 +102,7 @@ function NodeDetails({ node }: { node: NodeRef }) {
   }
   return (
     <div className="p-3">
-      <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+      <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
         {rows.map(([k, v]) => (
           <div key={k} className="contents">
             <dt className="text-muted">{k}</dt>
@@ -107,31 +113,39 @@ function NodeDetails({ node }: { node: NodeRef }) {
         ))}
       </dl>
       {node.kind === 'object' && loaded?.status === 'ready' && loaded.columns && (
-        <table className="mt-3 w-full border-collapse text-[12px]">
-          <thead>
-            <tr className="text-left text-muted">
-              <th className="py-1 font-normal">Column</th>
-              <th className="py-1 font-normal">Type</th>
-            </tr>
-          </thead>
-          <tbody>
+        <section aria-label="Columns" className="mt-4">
+          <h3 className="m-0 mb-1 text-[11px] font-semibold tracking-wide text-muted uppercase">
+            Columns <span className="font-normal">{loaded.columns.length}</span>
+          </h3>
+          {/* Name, then type: the type wraps below a long name, never the name mid-word. */}
+          <ul className="m-0 list-none p-0 text-[12px]">
             {loaded.columns.map((c) => (
-              <tr key={c.name} className="border-t border-border/60">
-                <td className="py-1 pr-2">
-                  {c.name}
-                  {c.primaryKeyPosition !== null && (
-                    <span className="ml-1 text-[10px] font-semibold text-accent">PK</span>
-                  )}
-                </td>
-                <td className="py-1 text-muted">
-                  {c.dbType}
-                  {c.nullable ? '' : ' not null'}
-                  {c.default !== null && <span className="block truncate">default {c.default}</span>}
-                </td>
-              </tr>
+              <li key={c.name} className="border-t border-border/60 py-1.5 select-text">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                  <span className="min-w-0 font-medium [overflow-wrap:anywhere]">
+                    {c.name}
+                    {c.primaryKeyPosition !== null && (
+                      <span className="ml-1.5 text-[10px] font-semibold text-accent">PK</span>
+                    )}
+                  </span>
+                  <span className="text-muted">
+                    {c.dbType}
+                    {!c.nullable && (
+                      <span className="ml-1.5 rounded bg-raised px-1 text-[10px] whitespace-nowrap">
+                        not null
+                      </span>
+                    )}
+                  </span>
+                </div>
+                {c.default !== null && (
+                  <div className="truncate text-[11px] text-muted" title={`default ${c.default}`}>
+                    default <span className="font-mono">{c.default}</span>
+                  </div>
+                )}
+              </li>
             ))}
-          </tbody>
-        </table>
+          </ul>
+        </section>
       )}
     </div>
   )

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 /// Which build is running. Development builds keep their data apart from
 /// the installed app, so trying something out never touches real profiles
-/// or keychain entries.
+/// or saved passwords.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Channel {
     /// A `tauri dev` or debug build.
@@ -20,14 +20,6 @@ impl Channel {
             Channel::Dev
         } else {
             Channel::Release
-        }
-    }
-
-    /// The keychain service name entries are filed under.
-    pub fn keychain_service(self) -> &'static str {
-        match self {
-            Channel::Dev => "Quicksilver (dev)",
-            Channel::Release => "Quicksilver",
         }
     }
 }
@@ -64,6 +56,16 @@ impl DataDir {
         self.root.join("profiles.json")
     }
 
+    /// The saved passwords, encrypted.
+    pub fn passwords(&self) -> PathBuf {
+        self.root.join("passwords.json")
+    }
+
+    /// The key the saved passwords are encrypted with.
+    pub fn password_key(&self) -> PathBuf {
+        self.root.join("passwords.key")
+    }
+
     /// The database holding history, saved queries, buffers, layout and the
     /// catalog cache.
     pub fn state(&self) -> PathBuf {
@@ -76,15 +78,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn dev_and_release_never_share_a_directory_or_keychain_service() {
+    fn dev_and_release_never_share_a_directory() {
         let app = Path::new("/apps/quicksilver");
         let dev = DataDir::for_channel(app, Channel::Dev);
         let release = DataDir::for_channel(app, Channel::Release);
         assert_ne!(dev.profiles(), release.profiles());
         assert_ne!(dev.state(), release.state());
-        assert_ne!(
-            Channel::Dev.keychain_service(),
-            Channel::Release.keychain_service()
-        );
+        assert_ne!(dev.passwords(), release.passwords());
     }
 }

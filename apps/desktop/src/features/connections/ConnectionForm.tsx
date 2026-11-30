@@ -11,16 +11,23 @@ import {
   testConnection,
 } from '../../ipc/store'
 import type { Engine } from '../../ipc/types'
+import { availableEngines, engineInfo } from '../../lib/engines'
 import { chooseFile } from '../../lib/files'
 import { COLORS } from '../../lib/target'
-import { closeDialog, errorText, profileById, saveProfile, useApp } from '../../state/app'
+import {
+  closeDialog,
+  errorText,
+  newTab,
+  openDialog,
+  profileById,
+  reconnectCost,
+  reveal,
+  saveProfile,
+  say,
+  useApp,
+} from '../../state/app'
+import { allPaths, buildTree } from '../navigator/projects'
 import { formatUrl } from './url'
-
-/** Engines this build has drivers for. More arrive with their drivers. */
-const ENGINES: { id: Engine; name: string; port: number | null; file: boolean }[] = [
-  { id: 'postgres', name: 'PostgreSQL', port: 5432, file: false },
-  { id: 'sqlite', name: 'SQLite', port: null, file: true },
-]
 
 const SSL_MODES: { id: SslMode; label: string }[] = [
   { id: 'disable', label: 'disable: never use TLS' },
@@ -36,7 +43,7 @@ const MODES: { id: Mode; label: string; detail: string }[] = [
   { id: 'full', label: 'Full', detail: 'Reads, writes and schema changes, without extra prompts.' },
 ]
 
-type AuthChoice = 'keychain' | 'none' | 'command'
+type AuthChoice = 'saved' | 'none' | 'command'
 
 function blank(): ProfileFields {
   return {
@@ -52,7 +59,7 @@ function blank(): ProfileFields {
     sslMode: 'prefer',
     sslRootCert: null,
     options: {},
-    auth: { kind: 'keychain' },
+    auth: { kind: 'saved' },
     mode: 'readWrite',
   }
 }
@@ -104,10 +111,8 @@ export function ConnectionForm({
 }) {
   const existing = profileById(profileId)
   const profiles = useApp((s) => s.profiles)
-  const projects = useMemo(
-    () => [...new Set(profiles.flatMap((p) => (p.project ? [p.project] : [])))],
-    [profiles],
-  )
+  const folders = useApp((s) => s.folders)
+  const projects = useMemo(() => allPaths(buildTree(profiles, folders)), [profiles, folders])
   const [fields, setFields] = useState<ProfileFields>(() => {
     if (!existing) return { ...blank(), project: project ?? null }
     const { id, createdMs, updatedMs, ...rest } = existing
@@ -138,7 +143,9 @@ export function ConnectionForm({
     ;(pasteUrl ? urlInput : nameInput).current?.focus()
   }, [pasteUrl])
 
-  const engine = ENGINES.find((e) => e.id === fields.engine) ?? ENGINES[0]
+  // The engines this build can connect to, as the backend describes them.
+  const engines = availableEngines()
+  const engine = engineInfo(fields.engine)
   const authChoice: AuthChoice = fields.auth.kind === 'none' ? 'none' : fields.auth.kind
   const set = <K extends keyof ProfileFields>(key: K, value: ProfileFields[K]) =>
     setFields((f) => ({ ...f, [key]: value }))
@@ -149,7 +156,7 @@ export function ConnectionForm({
     return { kind: 'command', program, args }
   }
   const final = (): ProfileFields => ({ ...fields, auth: auth(), name: fields.name.trim() })
-  const typedPassword = authChoice === 'keychain' && password !== '' ? password : null
+  const typedPassword = authChoice === 'saved' && password !== '' ? password : null
 
   /** Reads `text` into the fields. The text stays as typed; a bad URL is said beside it. */
   const fill = async (text: string) => {
@@ -160,8 +167,7 @@ export function ConnectionForm({
     }
     try {
       const parsed = await parseUrl(text)
-      const known = ENGINES.find((e) => e.id === parsed.fields.engine)
-      if (!known) {
+      if (!engineInfo(parsed.fields.engine).available) {
         setUrlError(`This build cannot connect to ${parsed.fields.engine} yet.`)
         return
       }
@@ -171,8 +177,8 @@ export function ConnectionForm({
         project: f.project,
         color: f.color,
         mode: f.mode,
-        // A URL with a password saves it to the keychain; one without keeps the chosen source.
-        auth: parsed.password !== null ? { kind: 'keychain' } : f.auth,
+        // A URL with a password saves it; one without keeps the chosen source.
+        auth: parsed.password !== null ? { kind: 'saved' } : f.auth,
       }))
       if (parsed.password !== null) setPassword(parsed.password)
       setBadPort(null)
@@ -212,8 +218,8 @@ export function ConnectionForm({
   /** What still has to be filled in, if anything; every field it names is on the Connection section. */
   const problem = (): string | null => {
     if (fields.name.trim() === '') return 'Give the connection a name.'
-    if (engine?.file && !fields.path?.trim()) return 'Choose the database file.'
-    if (!engine?.file && badPort !== null) return 'The port must be a number from 1 to 65535.'
+    if (engine.fileBased && !fields.path?.trim()) return 'Choose the database file.'
+    if (!engine.fileBased && badPort !== null) return 'The port must be a number from 1 to 65535.'
     if (authChoice === 'command' && (auth() as { program?: string }).program === '')
       return 'Enter the command that prints the password.'
     return null
@@ -245,15 +251,35 @@ export function ConnectionForm({
     setBusy(true)
     try {
       const change: PasswordChange =
-        authChoice !== 'keychain'
+        authChoice !== 'saved'
           ? { kind: 'clear' }
           : typedPassword !== null
             ? { kind: 'set', password: typedPassword }
             : forget
               ? { kind: 'clear' }
               : { kind: 'keep' }
-      await saveProfile(profileId, final(), change)
-      closeDialog()
+      const write = async () => {
+        const saved = await saveProfile(profileId, final(), change)
+        closeDialog()
+        if (!profileId) {
+          // A new connection: show it, and open a tab on it ready to query.
+          void reveal({ kind: 'connection', profileId: saved.id })
+          newTab({ profileId: saved.id, database: saved.database })
+        }
+      }
+      const lost = profileId ? reconnectCost(profileId, final(), change) : null
+      if (lost) {
+        setBusy(false)
+        openDialog({
+          kind: 'confirm',
+          title: 'Reconnect with the new settings?',
+          message: `Its open sessions reconnect, so ${lost}`,
+          confirmLabel: 'Save and reconnect',
+          run: () => void write().catch((err) => say(errorText(err), true)),
+        })
+        return
+      }
+      await write()
     } catch (err) {
       setStatus({ text: errorText(err), ok: false })
       setBusy(false)
@@ -285,7 +311,7 @@ export function ConnectionForm({
           ))}
         </div>
 
-        <div className="grid max-h-[60vh] grid-cols-[130px_1fr] items-center gap-x-3 gap-y-2.5 overflow-auto p-4">
+        <div className="grid max-h-[60vh] min-h-[340px] grid-cols-[130px_1fr] content-start items-start gap-x-3 gap-y-2.5 overflow-auto p-4">
           {section === 'connection' && (
             <>
               <Label htmlFor="cf-url">URL</Label>
@@ -293,6 +319,7 @@ export function ConnectionForm({
                 <input
                   id="cf-url"
                   ref={urlInput}
+                  data-autofocus={pasteUrl || undefined}
                   value={urlDraft ?? formatUrl(fields)}
                   onChange={(e) => typeUrl(e.target.value, false)}
                   onPaste={(e) => {
@@ -318,9 +345,9 @@ export function ConnectionForm({
                   placeholder="Paste a URL: postgres://user@host:5432/database"
                   spellCheck={false}
                   autoComplete="off"
-                  className={`${INPUT} font-mono text-[12px] aria-invalid:border-[#e5484d]`}
+                  className={`${INPUT} font-mono text-[12px] aria-invalid:border-danger`}
                 />
-                <p id="cf-url-help" className={`text-[11px] ${urlError ? 'text-[#e5484d]' : 'text-muted'}`}>
+                <p id="cf-url-help" className={`text-[11px] ${urlError ? 'text-danger' : 'text-muted'}`}>
                   {urlError ?? 'Paste or edit a URL to fill in the fields below. JDBC URLs work too.'}
                 </p>
               </div>
@@ -328,6 +355,7 @@ export function ConnectionForm({
               <input
                 id="cf-name"
                 ref={nameInput}
+                data-autofocus={!pasteUrl || undefined}
                 required
                 value={fields.name}
                 onChange={(e) => {
@@ -344,13 +372,13 @@ export function ConnectionForm({
                 onChange={(e) => set('engine', e.target.value as Engine)}
                 className={INPUT}
               >
-                {ENGINES.map((e) => (
+                {engines.map((e) => (
                   <option key={e.id} value={e.id}>
                     {e.name}
                   </option>
                 ))}
               </select>
-              {engine?.file ? (
+              {engine.fileBased ? (
                 <>
                   <Label htmlFor="cf-path">File</Label>
                   <div className="flex gap-2">
@@ -391,8 +419,8 @@ export function ConnectionForm({
                           setBadPort(e.target.value)
                         }
                       }}
-                      placeholder={String(engine?.port ?? '')}
-                      className={`${INPUT} w-20 aria-invalid:border-[#e5484d]`}
+                      placeholder={String(engine.defaultPort ?? '')}
+                      className={`${INPUT} w-20 aria-invalid:border-danger`}
                     />
                   </div>
                   <Label htmlFor="cf-user">User</Label>
@@ -417,11 +445,11 @@ export function ConnectionForm({
                     }}
                     className={INPUT}
                   >
-                    <option value="keychain">Saved in the OS keychain (or asked for)</option>
+                    <option value="saved">Saved, encrypted (or asked for)</option>
                     <option value="none">No password</option>
                     <option value="command">From a command (IAM token, password manager)</option>
                   </select>
-                  {authChoice === 'keychain' && (
+                  {authChoice === 'saved' && (
                     <>
                       <span />
                       <div className="flex flex-col gap-1">
@@ -436,7 +464,7 @@ export function ConnectionForm({
                           autoComplete="new-password"
                           className={INPUT}
                         />
-                        {existing?.auth.kind === 'keychain' && (
+                        {existing?.auth.kind === 'saved' && (
                           <label className="flex items-center gap-1.5 text-[12px] text-muted">
                             <input
                               type="checkbox"
@@ -482,7 +510,7 @@ export function ConnectionForm({
                 id="cf-ssl"
                 value={fields.sslMode}
                 onChange={(e) => set('sslMode', e.target.value as SslMode)}
-                disabled={engine?.file}
+                disabled={engine.fileBased}
                 className={INPUT}
               >
                 {SSL_MODES.map((m) => (
@@ -498,15 +526,15 @@ export function ConnectionForm({
                   value={fields.sslRootCert ?? ''}
                   onChange={(e) => set('sslRootCert', empty(e.target.value))}
                   placeholder="PEM file; the OS trust store when empty"
-                  disabled={engine?.file}
+                  disabled={engine.fileBased}
                   spellCheck={false}
                   className={`${INPUT} flex-1`}
                 />
-                <Button onClick={() => void pick('certificate')} disabled={engine?.file}>
+                <Button onClick={() => void pick('certificate')} disabled={engine.fileBased}>
                   Choose…
                 </Button>
               </div>
-              {engine?.file && (
+              {engine.fileBased && (
                 <p className="col-span-2 text-[12px] text-muted">
                   A file database has no network security settings.
                 </p>
@@ -544,13 +572,13 @@ export function ConnectionForm({
                   </Swatch>
                 ))}
               </div>
-              <Label htmlFor="cf-project">Project</Label>
+              <Label htmlFor="cf-project">Folder</Label>
               <input
                 id="cf-project"
                 list="cf-projects"
                 value={fields.project ?? ''}
                 onChange={(e) => set('project', empty(e.target.value))}
-                placeholder="Groups connections in the navigator"
+                placeholder="Work/Client A (nest with /)"
                 className={INPUT}
               />
               <datalist id="cf-projects">
@@ -565,8 +593,7 @@ export function ConnectionForm({
         <div className="flex items-center gap-2 border-t border-border px-4 py-3">
           <p
             role="status"
-            className={`min-w-0 flex-1 truncate text-[12px] ${status?.ok === false ? 'text-[#e5484d]' : 'text-muted'}`}
-            title={status?.text}
+            className={`max-h-20 min-w-0 flex-1 overflow-auto text-[12px] break-words select-text ${status?.ok === false ? 'text-danger' : 'text-muted'}`}
           >
             {status?.text}
           </p>
@@ -588,7 +615,7 @@ const INPUT =
 
 function Label({ children, htmlFor }: { children: ReactNode; htmlFor?: string }) {
   return (
-    <label htmlFor={htmlFor} className="text-right text-muted">
+    <label htmlFor={htmlFor} className="pt-[5px] text-right text-muted">
       {children}
     </label>
   )
@@ -614,7 +641,7 @@ function Swatch({
       aria-checked={selected}
       aria-label={label}
       onClick={onClick}
-      className={`flex size-6 items-center justify-center rounded ${selected ? 'ring-2 ring-accent' : 'hover:bg-raised'}`}
+      className={`flex size-6 items-center justify-center rounded-full ${selected ? 'ring-2 ring-accent' : 'hover:bg-raised'}`}
     >
       {children}
     </button>

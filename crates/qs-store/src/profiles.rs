@@ -66,9 +66,11 @@ pub enum Auth {
     #[default]
     #[serde(rename = "none")]
     NoPassword,
-    /// The password saved in the OS keychain for this profile. A blank
-    /// saved password is sent as blank.
-    Keychain,
+    /// The password saved, encrypted, for this profile (or asked for when
+    /// none is). A blank saved password is sent as blank. Profiles written
+    /// before passwords left the OS keychain say `keychain`.
+    #[serde(alias = "keychain")]
+    Saved,
     /// Run a program and use what it prints, such as
     /// `aws rds generate-db-auth-token`. It runs directly, not through a
     /// shell, so arguments need no quoting.
@@ -130,7 +132,8 @@ pub struct ProfileFields {
 
 impl ProfileFields {
     /// Fields describing `config`, named `name`. A password in `config` is
-    /// not kept here: the caller saves it to the keychain and `auth` says so.
+    /// not kept here: the caller saves it with the saved passwords and `auth`
+    /// says so.
     pub fn from_config(name: impl Into<String>, config: &ConnectionConfig) -> ProfileFields {
         ProfileFields {
             name: name.into(),
@@ -146,7 +149,7 @@ impl ProfileFields {
             ssl_root_cert: config.ssl_root_cert.clone(),
             options: config.options.clone(),
             auth: if config.password.is_some() {
-                Auth::Keychain
+                Auth::Saved
             } else {
                 Auth::NoPassword
             },
@@ -192,7 +195,7 @@ impl ProfileFields {
 #[ts(export)]
 #[serde(rename_all = "camelCase")]
 pub struct Profile {
-    /// Stable id. The keychain entry, buffers and catalog cache refer to it.
+    /// Stable id. Its saved password, buffers and catalog cache refer to it.
     pub id: String,
     /// The editable fields.
     #[serde(flatten)]
@@ -397,7 +400,7 @@ mod tests {
         let (mut book, _) = ProfileBook::load(&path, 1)?;
         let config = ConnectionConfig::from_url("postgres://u:hunter2@h/d")?;
         let profile = book.create(ProfileFields::from_config("x", &config), 1)?;
-        assert_eq!(profile.fields.auth, Auth::Keychain);
+        assert_eq!(profile.fields.auth, Auth::Saved);
         let text = fs::read_to_string(&path).map_err(|e| Error::internal(e.to_string()))?;
         assert!(!text.contains("hunter2"), "{text}");
         Ok(())
@@ -479,6 +482,18 @@ mod tests {
         read_only.mode = Mode::ReadOnly;
         assert!(read_only.to_config(None).read_only);
         assert!(!fields.to_config(None).read_only);
+        Ok(())
+    }
+
+    #[test]
+    fn profiles_from_the_keychain_days_still_load() -> Result<()> {
+        let old: Auth = serde_json::from_str(r#"{"kind":"keychain"}"#)
+            .map_err(|e| Error::internal(e.to_string()))?;
+        assert_eq!(old, Auth::Saved);
+        assert_eq!(
+            serde_json::to_string(&Auth::Saved).map_err(|e| Error::internal(e.to_string()))?,
+            r#"{"kind":"saved"}"#
+        );
         Ok(())
     }
 }

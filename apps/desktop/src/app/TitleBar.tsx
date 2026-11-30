@@ -1,8 +1,10 @@
 import { keysFor } from '../keymap/keymap'
 import { COLORS } from '../lib/target'
-import { activeTab, openDialog, togglePanel, useApp } from '../state/app'
+import { activeTab, openDialog, setTheme, togglePanel, useApp } from '../state/app'
 import { Icon } from './icons'
 import { Kbd, shortcutLabel } from './Kbd'
+import { DropItem, DropMenu } from './menu'
+import type { ThemeChoice } from './theme'
 import { ColorDot } from './ui'
 
 /** A title bar button that shows or hides a side panel. */
@@ -25,6 +27,41 @@ function PanelToggle({ panel, side }: { panel: 'navigator' | 'inspector'; side: 
   )
 }
 
+const THEMES: { id: ThemeChoice; label: string }[] = [
+  { id: 'system', label: 'Match the system' },
+  { id: 'light', label: 'Light' },
+  { id: 'dark', label: 'Dark' },
+]
+
+/** Light, dark, or the system's. */
+function ThemeMenu() {
+  const theme = useApp((s) => s.theme)
+  return (
+    <DropMenu
+      trigger={
+        <button
+          type="button"
+          aria-label="Appearance"
+          title="Appearance"
+          className="rounded p-1 text-muted hover:bg-raised hover:text-fg"
+        >
+          <Icon name="theme" className="size-4" />
+        </button>
+      }
+    >
+      {THEMES.map((t) => (
+        <DropItem key={t.id} onSelect={() => setTheme(t.id)}>
+          <span className="flex-1">{t.label}</span>
+          <span aria-hidden className={t.id === theme ? 'text-accent' : 'invisible'}>
+            ✓
+          </span>
+          {t.id === theme && <span className="sr-only">(chosen)</span>}
+        </DropItem>
+      ))}
+    </DropMenu>
+  )
+}
+
 /** The front tab's target (connection ▸ database), its mode, and the switcher. */
 export function TitleBar() {
   const tab = useApp((s) => activeTab(s))
@@ -43,11 +80,6 @@ export function TitleBar() {
             <span className="truncate text-fg">{profile.name}</span>
             <span aria-hidden>▸</span>
             <span className="truncate">{tab?.database ?? 'default database'}</span>
-            {profile.mode === 'readOnly' && (
-              <span className="ml-1 rounded bg-raised px-1.5 py-0.5 text-[10px] font-semibold">
-                READ-ONLY
-              </span>
-            )}
           </>
         ) : (
           <span>No database selected</span>
@@ -60,6 +92,7 @@ export function TitleBar() {
       >
         Switch database <Kbd id="switch-database" />
       </button>
+      <ThemeMenu />
       <PanelToggle panel="inspector" side="Right" />
     </header>
   )

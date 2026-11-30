@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use qs_core::{Column, ConnectionConfig, Engine, Error, Result};
+use qs_core::{Column, ConnectionConfig, Engine, Error, QuoteStyle, Result};
 pub use qs_drivers::{
     CancellationToken, ColumnInfo, DbObject, ExecuteOptions, ForeignKey, ObjectKind, Plan,
     PlanDetail, PlanNode, Span, StatementOutcome,
@@ -59,7 +59,9 @@ pub struct AppInfo {
     pub engines: Vec<EngineInfo>,
 }
 
-/// One engine, as the UI lists it.
+/// One engine, as the UI lists it and writes SQL for it. The UI asks this
+/// instead of branching on the engine, so a new engine is described here
+/// once.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq, ts_rs::TS)]
 #[ts(export)]
 #[serde(rename_all = "camelCase")]
@@ -70,6 +72,59 @@ pub struct EngineInfo {
     pub name: &'static str,
     /// The default port, if the engine has one.
     pub default_port: Option<u16>,
+    /// Whether it opens a local file rather than reaching a server.
+    pub file_based: bool,
+    /// Whether this build can connect to it.
+    pub available: bool,
+    /// The editor's SQL dialect: `postgres`, `mysql`, `mariadb`, `sqlite`,
+    /// `mssql` or `standard`.
+    pub highlight: &'static str,
+    /// The formatter's language (a `sql-formatter` language name).
+    pub formatter: &'static str,
+    /// How identifiers are quoted.
+    pub quote: QuoteStyle,
+    /// The schema bare names resolve to, if the engine has schemas.
+    pub default_schema: Option<&'static str>,
+    /// A schema never written in names (SQLite's `main`).
+    pub implicit_schema: Option<&'static str>,
+    /// Whether a server holds several databases.
+    pub databases: bool,
+    /// Whether a database holds schemas that can be created.
+    pub schemas: bool,
+    /// Whether schema changes can be rolled back in a transaction.
+    pub transactional_ddl: bool,
+}
+
+impl EngineInfo {
+    /// What the UI is told about `id`.
+    pub fn of(id: Engine) -> EngineInfo {
+        let (highlight, formatter) = match id {
+            Engine::Postgres => ("postgres", "postgresql"),
+            Engine::Mysql => ("mysql", "mysql"),
+            Engine::Mariadb => ("mariadb", "mariadb"),
+            Engine::Sqlite | Engine::Turso => ("sqlite", "sqlite"),
+            Engine::Duckdb => ("postgres", "duckdb"),
+            Engine::Mssql => ("mssql", "transactsql"),
+            Engine::Clickhouse => ("mysql", "clickhouse"),
+            Engine::Snowflake => ("standard", "snowflake"),
+            Engine::Mongodb | Engine::Redis => ("standard", "sql"),
+        };
+        EngineInfo {
+            id,
+            name: id.display_name(),
+            default_port: id.default_port(),
+            file_based: id.is_file_based(),
+            available: qs_drivers::has_driver(id),
+            highlight,
+            formatter,
+            quote: id.quote_style(),
+            default_schema: id.default_schema(),
+            implicit_schema: id.implicit_schema(),
+            databases: id.has_databases(),
+            schemas: id.has_schemas(),
+            transactional_ddl: id.transactional_ddl(),
+        }
+    }
 }
 
 /// The app's name, version and known engines.
@@ -77,14 +132,7 @@ pub fn app_info() -> AppInfo {
     AppInfo {
         name: "Quicksilver",
         version: env!("CARGO_PKG_VERSION"),
-        engines: Engine::ALL
-            .iter()
-            .map(|&id| EngineInfo {
-                id,
-                name: id.display_name(),
-                default_port: id.default_port(),
-            })
-            .collect(),
+        engines: Engine::ALL.iter().map(|&id| EngineInfo::of(id)).collect(),
     }
 }
 
@@ -241,8 +289,6 @@ struct Session {
     connection: Connection,
     /// How it connected, to open short-lived siblings in other databases.
     config: ConnectionConfig,
-    /// The database it is in, when known.
-    database: Option<String>,
     read_only: bool,
     policy: SessionPolicy,
     /// One script at a time per session: statements on one connection run in
@@ -320,7 +366,6 @@ impl Service {
             Arc::new(Session {
                 connection,
                 config: config.clone(),
-                database: effective_database(config),
                 read_only: config.read_only,
                 policy,
                 running: tokio::sync::Mutex::new(()),
@@ -616,9 +661,12 @@ impl Service {
     }
 
     /// The schemas of `database` and the objects in each, for the catalog
-    /// cache. The session's own database is read over the session; another
-    /// one over a connection with the session's settings that is closed once
-    /// read, so indexing never leaves sessions behind.
+    /// cache. A server is read over a connection with the session's settings
+    /// that is closed once read, even for the session's own database: the
+    /// reads then never wait behind a query the user is running, or hold one
+    /// up, and indexing never leaves sessions behind. A file engine is read
+    /// over the session, since a second connection to an in-memory database
+    /// would see a different, empty one.
     pub async fn catalog_of(
         &self,
         session: SessionId,
@@ -626,7 +674,7 @@ impl Service {
     ) -> Result<Vec<(String, Vec<DbObject>)>> {
         let session = self.session(session)?;
         let sibling;
-        let connection = if session.database.as_deref() == Some(database) {
+        let connection = if session.config.engine.is_file_based() {
             &session.connection
         } else {
             let mut config = session.config.clone();

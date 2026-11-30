@@ -39,7 +39,7 @@ pub async fn config_for(
     let password = match (password, &fields.auth) {
         (Some(password), _) => Some(password),
         (None, Auth::NoPassword) => None,
-        (None, Auth::Keychain) => {
+        (None, Auth::Saved) => {
             Some(
                 store
                     .saved_password(id)?
@@ -226,9 +226,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn passwords_come_from_the_override_the_keychain_or_a_command() {
+    async fn passwords_come_from_the_override_the_saved_one_or_a_command() {
         let (dir, store) = store();
-        let id = sqlite_profile(&store, &dir, Auth::Keychain);
+        let id = sqlite_profile(&store, &dir, Auth::Saved);
 
         let missing = connection_config(&store, &id, None, None).await;
         assert!(

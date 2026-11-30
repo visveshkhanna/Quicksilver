@@ -219,6 +219,17 @@ pub enum Connection {
     Sqlite(sqlite::SqliteConnection),
 }
 
+/// Whether this build has a driver for `engine`.
+pub fn has_driver(engine: Engine) -> bool {
+    match engine {
+        #[cfg(feature = "postgres")]
+        Engine::Postgres => true,
+        #[cfg(feature = "sqlite")]
+        Engine::Sqlite => true,
+        _ => false,
+    }
+}
+
 impl Connection {
     /// Opens a connection.
     pub async fn connect(config: &ConnectionConfig) -> Result<Connection> {

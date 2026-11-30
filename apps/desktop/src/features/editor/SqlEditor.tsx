@@ -9,10 +9,20 @@ import {
   autocompletion,
   closeBrackets,
   closeBracketsKeymap,
+  closeCompletion,
   completionKeymap,
 } from '@codemirror/autocomplete'
 import { defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory } from '@codemirror/commands'
-import { PostgreSQL, SQLite, StandardSQL, sql } from '@codemirror/lang-sql'
+import {
+  MariaSQL,
+  MSSQL,
+  MySQL,
+  PostgreSQL,
+  type SQLDialect,
+  SQLite,
+  StandardSQL,
+  sql,
+} from '@codemirror/lang-sql'
 import { bracketMatching, HighlightStyle, indentOnInput, syntaxHighlighting } from '@codemirror/language'
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search'
 import { Compartment, EditorState, StateEffect, StateField } from '@codemirror/state'
@@ -29,9 +39,11 @@ import {
 } from '@codemirror/view'
 import { tags } from '@lezer/highlight'
 import { useEffect, useRef } from 'react'
+import type { FormatOptionsWithLanguage } from 'sql-formatter'
 import type { Engine } from '../../ipc/types'
+import { engineInfo } from '../../lib/engines'
 import { type SchemaSource, schemaCompletion } from './completion'
-import { parked, views, wiring } from './registry'
+import { editorHooks, parked, views, wiring } from './registry'
 
 // --- Marks: the statement that just ran, and where an error is -------------------
 
@@ -82,6 +94,12 @@ export function flashRange(id: string, from: number, to: number) {
   }, 600)
 }
 
+editorHooks.flash = flashRange
+editorHooks.closeCompletion = (id) => {
+  const view = views.get(id)
+  if (view) closeCompletion(view)
+}
+
 // --- Looks ---------------------------------------------------------------------
 
 const highlight = HighlightStyle.define([
@@ -102,7 +120,15 @@ const theme = EditorView.theme({
   '&.cm-focused': { outline: 'none' },
   '.cm-scroller': { fontFamily: 'var(--font-mono)', lineHeight: '1.6' },
   '.cm-content': { caretColor: 'var(--color-fg)', padding: '8px 0' },
-  '.cm-gutters': { backgroundColor: 'var(--color-bg)', color: 'var(--color-muted)', border: 'none' },
+  '.cm-gutters': {
+    backgroundColor: 'var(--color-bg)',
+    color: 'color-mix(in srgb, var(--color-muted) 70%, transparent)',
+    border: 'none',
+  },
+  // Room between the numbers and the text, and on the left of the numbers.
+  '.cm-lineNumbers .cm-gutterElement': { padding: '0 12px 0 14px', minWidth: '24px' },
+  '.cm-line': { padding: '0 16px 0 2px' },
+  '.cm-activeLineGutter': { color: 'var(--color-fg)' },
   '.cm-activeLine, .cm-activeLineGutter': {
     backgroundColor: 'color-mix(in srgb, var(--color-raised) 55%, transparent)',
   },
@@ -111,13 +137,17 @@ const theme = EditorView.theme({
   },
   '.cm-cursor': { borderLeftColor: 'var(--color-fg)' },
   '.cm-ran': { backgroundColor: 'color-mix(in srgb, var(--color-accent) 18%, transparent)' },
-  '.cm-error-at': { textDecoration: 'underline wavy #e5484d', textUnderlineOffset: '3px' },
+  '.cm-error-at': { textDecoration: 'underline wavy var(--color-danger)', textUnderlineOffset: '3px' },
   '.cm-tooltip': {
-    backgroundColor: 'var(--color-panel)',
+    backgroundColor: 'var(--color-popover)',
     border: '1px solid var(--color-border)',
     borderRadius: '6px',
     overflow: 'hidden',
+    boxShadow: '0 8px 24px rgb(0 0 0 / 0.18)',
   },
+  '.cm-tooltip-autocomplete > ul': { padding: '3px', fontFamily: 'var(--font-mono)' },
+  '.cm-tooltip-autocomplete > ul > li': { padding: '2px 8px !important', borderRadius: '4px' },
+  '.cm-completionMatchedText': { textDecoration: 'none', fontWeight: '600', color: 'var(--color-accent)' },
   '.cm-tooltip-autocomplete > ul > li[aria-selected]': {
     backgroundColor: 'color-mix(in srgb, var(--color-accent) 22%, transparent)',
     color: 'var(--color-fg)',
@@ -127,10 +157,16 @@ const theme = EditorView.theme({
   '.cm-placeholder': { color: 'var(--color-muted)' },
 })
 
-function dialectFor(engine: Engine | null) {
-  if (engine === 'postgres') return PostgreSQL
-  if (engine === 'sqlite') return SQLite
-  return StandardSQL
+const DIALECTS: Record<string, SQLDialect> = {
+  postgres: PostgreSQL,
+  mysql: MySQL,
+  mariadb: MariaSQL,
+  sqlite: SQLite,
+  mssql: MSSQL,
+}
+
+function dialectFor(engine: Engine | null): SQLDialect {
+  return (engine && DIALECTS[engineInfo(engine).highlight]) || StandardSQL
 }
 
 type Props = {
@@ -248,7 +284,14 @@ export function SqlEditor({
   }, [doc, cursor, tabId])
 
   useEffect(() => {
-    views.get(tabId)?.dispatch({ effects: errorEffect.of(errorAt) })
+    const view = views.get(tabId)
+    if (!view) return
+    const effects = [errorEffect.of(errorAt)]
+    // Bring the mark into view in a long script.
+    if (errorAt !== null && errorAt <= view.state.doc.length) {
+      effects.push(EditorView.scrollIntoView(errorAt, { y: 'center' }) as never)
+    }
+    view.dispatch({ effects })
   }, [errorAt, tabId])
 
   return <div ref={host} className="h-full min-h-0 overflow-hidden" />
@@ -267,7 +310,7 @@ export async function formatIn(id: string, engine: Engine | null): Promise<void>
   const to = range.empty ? view.state.doc.length : range.to
   const text = view.state.sliceDoc(from, to)
   const formatted = format(text, {
-    language: engine === 'sqlite' ? 'sqlite' : engine === 'postgres' ? 'postgresql' : 'sql',
+    language: (engine ? engineInfo(engine).formatter : 'sql') as FormatOptionsWithLanguage['language'],
     keywordCase: 'preserve',
     tabWidth: 2,
   })

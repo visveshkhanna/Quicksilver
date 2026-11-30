@@ -1,16 +1,21 @@
 import { Kbd } from '../../app/Kbd'
 import { Button } from '../../app/ui'
 import type { Engine } from '../../ipc/types'
-import { quoteIdent } from '../../lib/target'
+import { copyText } from '../../lib/clipboard'
+import { qualifiedName } from '../../lib/engines'
+import { formatMs } from '../../lib/target'
 import {
+  askDiscardDraft,
   type Draft,
-  discardDraft,
   draftSize,
+  errorText,
   openDialog,
   type ResultView,
   type RunState,
   reviewDraft,
+  runAgain,
   runAgainUncapped,
+  say,
   setView,
   showResult,
   type Tab,
@@ -76,14 +81,14 @@ function RunSummary({ run }: { run: RunState }) {
   const outcome = result ? run.statements.find((s) => s.resultId === result.resultId)?.outcome : null
   const parts: string[] = []
   if (result) parts.push(`${result.rows.toLocaleString()} row${result.rows === 1 ? '' : 's'}`)
-  if (outcome) parts.push(`${outcome.elapsedMs.toLocaleString()} ms`)
-  else if (run.elapsedMs !== null) parts.push(`${run.elapsedMs.toLocaleString()} ms`)
+  if (outcome) parts.push(formatMs(outcome.elapsedMs))
+  else if (run.elapsedMs !== null) parts.push(formatMs(run.elapsedMs))
   return (
     <span role="status" className="ml-auto flex items-center gap-2 pr-1 text-muted">
       {run.status === 'running' && <span className="text-accent">Running…</span>}
       {parts.join(' · ')}
       {outcome?.capped && run.rowCap !== null && (
-        <span className="flex items-center gap-1.5 rounded bg-[#e2a336]/15 px-1.5 text-fg">
+        <span className="flex items-center gap-1.5 rounded bg-warning/15 px-1.5 text-fg">
           Stopped at {run.rowCap.toLocaleString()} rows
           <button
             type="button"
@@ -117,7 +122,19 @@ function RunBody({ tab, engine }: { tab: Tab; engine: Engine | null }) {
       {run.error && <ErrorBox run={run} />}
       {result && <EditBar tab={tab} result={result} />}
       {result ? (
-        <Grid key={result.resultId} tabId={tab.id} result={result} insertTable={insertTarget(tab, engine)} />
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <Grid
+            key={result.resultId}
+            tabId={tab.id}
+            result={result}
+            insertTable={insertTarget(tab, engine)}
+          />
+          {result.done && result.rows === 0 && (
+            <p className="pointer-events-none absolute inset-x-0 top-16 m-0 text-center text-muted">
+              No rows
+            </p>
+          )}
+        </div>
       ) : (
         run.status !== 'running' &&
         !run.error &&
@@ -159,20 +176,22 @@ function EditBar({ tab, result }: { tab: Tab; result: ResultView }) {
       >
         Editable · rows named by {result.edit.byPrimaryKey ? 'primary key' : 'every value (no primary key)'}
       </span>
-      <span className="ml-auto flex min-w-0 items-center gap-2">
-        <Button small onClick={() => openDialog({ kind: 'insertRow', tabId: tab.id })}>
-          Add row
-        </Button>
+      <span className="ml-auto flex shrink-0 items-center gap-2">
+        <span className={changes > 0 ? '@max-[600px]:hidden' : ''}>
+          <Button small onClick={() => openDialog({ kind: 'insertRow', tabId: tab.id })}>
+            Add row
+          </Button>
+        </span>
         {changes > 0 && (
           <>
-            <span role="status" className="shrink-0 font-semibold text-[#b4561a]" title={breakdown(draft)}>
+            <span role="status" className="shrink-0 font-semibold text-warning" title={breakdown(draft)}>
               {changes} unsaved change{changes === 1 ? '' : 's'}
             </span>
             {/* New rows are not drawn in the grid, so say they are there. */}
             {draft && draft.inserts.length > 0 && (
               <span className="min-w-0 truncate text-muted @max-[640px]:hidden">({breakdown(draft)})</span>
             )}
-            <Button small onClick={() => discardDraft(tab.id)}>
+            <Button small onClick={() => askDiscardDraft(tab.id)}>
               Discard
             </Button>
             <Button small kind="primary" onClick={() => void reviewDraft()}>
@@ -207,34 +226,57 @@ function breakdown(draft: Draft | null): string {
 /** The table name an INSERT copy uses: the tab's table, or a placeholder to replace. */
 function insertTarget(tab: Tab, engine: Engine | null): string {
   if (!tab.table || !engine) return 'table_name'
-  const { schema, name } = tab.table
-  return schema && !(engine === 'sqlite' && schema === 'main')
-    ? `${quoteIdent(schema, engine)}.${quoteIdent(name, engine)}`
-    : quoteIdent(name, engine)
+  return qualifiedName(tab.table.schema, tab.table.name, engine)
 }
 
 function ErrorBox({ run }: { run: RunState }) {
   const error = run.error
   if (!error) return null
   if (error.kind === 'cancelled') return <p className="px-3 py-2 text-muted">Cancelled.</p>
-  const message = 'message' in error ? error.message : error.kind
+  const message = errorText(error)
+  const details =
+    error.kind === 'query'
+      ? [
+          error.code && `code ${error.code}`,
+          error.position !== null && `at character ${error.position}`,
+          error.detail,
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : ''
+  const prefix =
+    run.errorIndex !== null && run.statements.length > 0 ? `Statement ${run.errorIndex + 1}: ` : ''
+  const retry = error.kind === 'closed' || error.kind === 'connect' || error.kind === 'tls'
   return (
-    <div role="alert" className="m-2 shrink-0 rounded border border-[#e5484d]/40 bg-[#e5484d]/8 px-3 py-2">
-      <p className="font-semibold text-[#e5484d]">
-        {run.errorIndex !== null && run.statements.length > 0 ? `Statement ${run.errorIndex + 1}: ` : ''}
-        {message}
-      </p>
-      {error.kind === 'query' && (
-        <p className="mt-1 text-[12px] text-muted">
-          {[
-            error.code && `code ${error.code}`,
-            error.position !== null && `at character ${error.position}`,
-            error.detail,
-          ]
-            .filter(Boolean)
-            .join(' · ')}
+    <div
+      role="alert"
+      className="m-2 flex shrink-0 items-start gap-3 rounded border border-danger/40 bg-danger/8 px-3 py-2"
+    >
+      <div className="min-w-0 flex-1 select-text">
+        <p className="font-semibold break-words text-danger">
+          {prefix}
+          {message}
         </p>
-      )}
+        {details && <p className="mt-1 text-[12px] text-muted">{details}</p>}
+      </div>
+      <div className="flex shrink-0 gap-1.5">
+        {retry && (
+          <Button small onClick={() => void runAgain()}>
+            {error.kind === 'closed' ? 'Reconnect and run' : 'Try again'}
+          </Button>
+        )}
+        <Button
+          small
+          onClick={() =>
+            copyText([prefix + message, details].filter(Boolean).join('\n')).then(
+              () => say('Copied the error'),
+              (err) => say(`Could not copy: ${errorText(err)}`, true),
+            )
+          }
+        >
+          Copy
+        </Button>
+      </div>
     </div>
   )
 }

@@ -805,3 +805,31 @@ async fn live_postgres_names_rows_by_the_values_it_printed() {
     )
     .await;
 }
+
+/// Writes what the UI is told about each engine to
+/// `ipc/generated/engines.json`, next to the generated types, so the UI's
+/// tests run on the same engine facts as the app.
+#[test]
+fn engine_descriptions_are_exported_for_the_ui() -> Result<()> {
+    let info = app_info();
+    assert_eq!(info.engines.len(), Engine::ALL.len());
+    let postgres = EngineInfo::of(Engine::Postgres);
+    assert!(postgres.available && postgres.schemas && postgres.transactional_ddl);
+    assert!(!EngineInfo::of(Engine::Mysql).transactional_ddl);
+    // The quoting the UI is told about is the quoting generated SQL uses.
+    for engine in Engine::ALL {
+        assert_eq!(
+            engine.quote_style().quote("a\"b`c"),
+            qs_sql::edit::quote_ident("a\"b`c", qs_sql::Dialect::for_engine(engine)),
+            "{engine:?}"
+        );
+    }
+    let Some(dir) = std::env::var_os("TS_RS_EXPORT_DIR") else {
+        return Ok(());
+    };
+    let json =
+        serde_json::to_string_pretty(&info.engines).map_err(|e| Error::internal(e.to_string()))?;
+    let path = std::path::Path::new(&dir).join("engines.json");
+    std::fs::write(&path, format!("{json}\n")).map_err(|e| Error::internal(e.to_string()))?;
+    Ok(())
+}

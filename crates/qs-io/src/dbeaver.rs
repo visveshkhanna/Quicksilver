@@ -5,8 +5,8 @@
 //! passwords in the matching `credentials-config*.json`, encrypted with a key
 //! every DBeaver install shares. [`scan`] describes what is there without
 //! ever handing a password out; [`import`] reads the files again and saves
-//! the chosen connections through the [`Store`], so passwords go only to the
-//! keychain.
+//! the chosen connections through the [`Store`], so passwords go only to
+//! its encrypted password store.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -153,7 +153,7 @@ pub fn scan(workspaces: &[PathBuf], existing: &[Profile]) -> Scan {
 }
 
 /// Reads `workspaces` again and saves the connections named by `keys` as
-/// profiles in `store`, with their DBeaver passwords in the keychain when
+/// profiles in `store`, with their DBeaver passwords saved when
 /// `passwords` is set. A connection with no password to bring along is saved
 /// to ask for one when it connects. Connections that cannot be imported, or
 /// that a saved profile already points at, are reported as skipped.
@@ -220,7 +220,7 @@ impl Found {
     /// The password to bring along: only for connections that use one.
     fn password(&self) -> Option<&str> {
         match &self.fields {
-            Ok(fields) if fields.auth == Auth::Keychain => self.password.as_deref(),
+            Ok(fields) if fields.auth == Auth::Saved => self.password.as_deref(),
             _ => None,
         }
     }
@@ -459,7 +459,7 @@ impl DataSources<'_> {
             auth: if engine.is_file_based() {
                 Auth::NoPassword
             } else {
-                Auth::Keychain
+                Auth::Saved
             },
             mode: if connection.get("read-only").and_then(Value::as_bool) == Some(true) {
                 Mode::ReadOnly
@@ -993,7 +993,7 @@ mod tests {
     }
 
     #[test]
-    fn importing_saves_passwords_to_the_keychain_and_skips_what_is_there() {
+    fn importing_saves_passwords_and_skips_what_is_there() {
         let dir = workspace();
         let data = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
         let store = Store::open(DataDir::at(data.path()), Box::new(MemorySecrets::new()))
@@ -1016,7 +1016,7 @@ mod tests {
         assert_eq!(orders.name, "Orders");
         assert_eq!(orders.mode, Mode::ReadOnly);
         assert_eq!(orders.color, Some(Color::Red));
-        assert_eq!(orders.auth, Auth::Keychain);
+        assert_eq!(orders.auth, Auth::Saved);
         assert_eq!(orders.port, Some(6543));
         let id = &result.imported[0].id;
         assert_eq!(store.saved_password(id).ok().flatten().as_deref(), Some(""));
@@ -1053,7 +1053,7 @@ mod tests {
         let result = import(&store, &[dir.path().to_path_buf()], &keys, false);
         assert_eq!(result.imported.len(), 2, "{result:?}");
         for profile in &result.imported {
-            assert_eq!(profile.fields.auth, Auth::Keychain);
+            assert_eq!(profile.fields.auth, Auth::Saved);
             assert_eq!(store.saved_password(&profile.id).ok().flatten(), None);
         }
     }

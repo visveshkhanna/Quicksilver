@@ -10,7 +10,7 @@ import type { SslMode } from "./SslMode";
  */
 export type Profile = { 
 /**
- * Stable id. The keychain entry, buffers and catalog cache refer to it.
+ * Stable id. Its saved password, buffers and catalog cache refer to it.
  */
 id: string, 
 /**

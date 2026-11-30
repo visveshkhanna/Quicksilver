@@ -4,6 +4,7 @@
 
 import * as ipc from '../../ipc/commands'
 import type { ColumnInfo, ForeignKey } from '../../ipc/types'
+import { engineInfo } from '../../lib/engines'
 import { ensureSession, profileById, type Tab, useApp } from '../../state/app'
 import type { SchemaSource, SchemaTable } from './completion'
 
@@ -36,7 +37,7 @@ export function schemaSourceFor(tab: Pick<Tab, 'profileId' | 'database'>): Schem
   if (!profile) return null
   const target = `${profile.id}\u0000${tab.database ?? profile.database ?? ''}`
   return {
-    defaultSchema: profile.engine === 'sqlite' ? 'main' : 'public',
+    defaultSchema: engineInfo(profile.engine).defaultSchema ?? '',
     tables(): SchemaTable[] {
       const database = tab.database ?? profile.database
       return useApp

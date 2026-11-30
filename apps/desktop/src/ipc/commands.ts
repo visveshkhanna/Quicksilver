@@ -32,6 +32,11 @@ export async function appInfo(): Promise<AppInfo | null> {
   return invoke<AppInfo>('app_info')
 }
 
+/** The app's name, version and engines, from the backend. Rejects without one. */
+export function backendInfo(): Promise<AppInfo> {
+  return invoke<AppInfo>('app_info')
+}
+
 /** Opens a session from a connection URL. Rejects with a `QsError`. */
 export function connect(url: string, password?: string): Promise<SessionInfo> {
   return invoke('connect', { url, password: password ?? null })

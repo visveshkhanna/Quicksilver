@@ -11,6 +11,6 @@ pub mod serde_millis;
 pub mod value;
 
 pub use config::{ConnectionConfig, SslMode};
-pub use engine::Engine;
+pub use engine::{Engine, QuoteStyle};
 pub use error::{Error, Result};
 pub use value::{Column, ColumnSource, TypeTag};
