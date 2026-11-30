@@ -34,6 +34,12 @@ updates:
     groups:
       docs:
         patterns: ["*"]
+    ignore:
+      # fumadocs-ui is an npm alias (npm:@fumadocs/base-ui@…), which
+      # Dependabot cannot bump, and it must match fumadocs-core and -mdx:
+      # move the three together by hand.
+      - dependency-name: "fumadocs-*"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: /

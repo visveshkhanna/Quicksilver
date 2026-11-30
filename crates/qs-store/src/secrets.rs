@@ -128,7 +128,7 @@ impl EncryptedFile {
         let sealed = self
             .cipher
             .encrypt(
-                Nonce::from_slice(&nonce),
+                &Nonce::from(nonce),
                 Payload {
                     msg: password.as_bytes(),
                     aad: account.as_bytes(),
@@ -146,10 +146,11 @@ impl EncryptedFile {
             return None;
         }
         let (nonce, sealed) = bytes.split_at(NONCE_LEN);
+        let nonce = Nonce::try_from(nonce).ok()?;
         let plain = self
             .cipher
             .decrypt(
-                Nonce::from_slice(nonce),
+                &nonce,
                 Payload {
                     msg: sealed,
                     aad: account.as_bytes(),
