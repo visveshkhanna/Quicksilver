@@ -39,5 +39,11 @@
     "macOS": {
       "minimumSystemVersion": "11.0"
     }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQwOENGQTBCQUVCNkNCMDUKUldRRnk3YXVDL3FNMEdEUHN4THpyMVpRd0tBMmpuMlhWSkNQOTZsT0dkQ2xRcU01Y1NsR0xRYTUK",
+      "endpoints": ["https://github.com/visveshkhanna/Quicksilver/releases/latest/download/latest.json"]
+    }
   }
 }

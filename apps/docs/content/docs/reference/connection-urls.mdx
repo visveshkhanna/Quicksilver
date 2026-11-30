@@ -42,7 +42,15 @@ sqlite:///home/me/my%20data.db?mode=ro
 
 A URL with no file (`sqlite:///`) is refused. The file must exist, unless you add `create=true`.
 
-On Windows, pick the file with **Choose…** in the form rather than typing a URL.
+On Windows, write the drive after the three slashes, with forward or back slashes, and a share with its server as the host:
+
+```text
+sqlite:///C:/Users/me/My%20data.db       C:\Users\me\My data.db
+sqlite://C:/Users/me/app.db              the same, with two slashes
+sqlite://fileserver/team/app.db          \\fileserver\team\app.db (Windows only)
+```
+
+`localhost` as the host means this computer, as if there were none. The form writes these URLs the same way when you pick a file with **Choose…**.
 
 ## JDBC URLs
 

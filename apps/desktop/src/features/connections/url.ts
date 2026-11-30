@@ -30,8 +30,7 @@ export function formatUrl(fields: ProfileFields): string {
   const scheme = SCHEMES[fields.engine] ?? fields.engine
   if (engineInfo(fields.engine).fileBased) {
     if (!fields.path) return ''
-    const path = fields.path.startsWith('/') ? fields.path : `/${fields.path}`
-    return `${scheme}://${encodeURI(path)}`
+    return `${scheme}://${fileUrlPath(fields.path)}`
   }
   if (!fields.host && !fields.user && !fields.database) return ''
   const user = fields.user ? `${part(fields.user)}@` : ''
@@ -44,4 +43,21 @@ export function formatUrl(fields: ProfileFields): string {
   for (const [key, value] of Object.entries(fields.options)) query.set(key, value)
   const search = query.size > 0 ? `?${query.toString()}` : ''
   return `${scheme}://${user}${host}${port}${database}${search}`
+}
+
+/**
+ * A file path as the part of a URL after `scheme://`, the way Rust reads it
+ * back (`ConnectionConfig::from_url`):
+ *
+ * - `/tmp/a.db` → `/tmp/a.db`
+ * - `C:\Users\a.db` → `/C:/Users/a.db`
+ * - `\\server\share\a.db` (a Windows share) → `server/share/a.db`
+ *
+ * Spaces and other characters a URL cannot hold are percent-encoded.
+ */
+export function fileUrlPath(path: string): string {
+  const encode = (p: string) => encodeURI(p).replace(/[?#]/g, encodeURIComponent)
+  if (/^\\\\[^\\]/.test(path)) return encode(path.slice(2).replace(/\\/g, '/'))
+  if (/^[A-Za-z]:([\\/]|$)/.test(path)) return `/${encode(path.replace(/\\/g, '/'))}`
+  return encode(path.startsWith('/') ? path : `/${path}`)
 }

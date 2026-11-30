@@ -156,11 +156,19 @@ impl ConnectionConfig {
     /// dropped, and `user` and `password` parameters stand in for missing
     /// user info.
     pub fn from_url(input: &str) -> Result<Self> {
+        Self::from_url_on(input, cfg!(windows))
+    }
+
+    /// [`ConnectionConfig::from_url`], reading file paths as `windows` does,
+    /// so both readings are tested on every OS.
+    fn from_url_on(input: &str, windows: bool) -> Result<Self> {
         let input = input.trim();
         let input = match input.get(..5) {
             Some(prefix) if prefix.eq_ignore_ascii_case("jdbc:") => &input[5..],
             _ => input,
         };
+        let drive_fixed = drive_as_host(input);
+        let input = drive_fixed.as_deref().unwrap_or(input);
         let url = url::Url::parse(input)
             .map_err(|err| Error::config(format!("not a connection URL: {err}")))?;
         let engine = Engine::from_url_scheme(url.scheme()).ok_or_else(|| {
@@ -172,11 +180,7 @@ impl ConnectionConfig {
         let mut config = ConnectionConfig::new(engine);
 
         if engine.is_file_based() {
-            let path = decode(url.path())?;
-            if path.is_empty() || path == "/" {
-                return Err(Error::config("the URL names no file"));
-            }
-            config.path = Some(PathBuf::from(path));
+            config.path = Some(file_path(&url, windows)?);
         } else {
             config.host = url.host_str().filter(|h| !h.is_empty()).map(|host| {
                 // IPv6 hosts arrive bracketed; drivers want them bare.
@@ -229,6 +233,54 @@ fn userinfo_has_blank_password(input: &str) -> bool {
     authority
         .rsplit_once('@')
         .is_some_and(|(userinfo, _)| userinfo.ends_with(':'))
+}
+
+/// `sqlite://C:/data.db` as `sqlite:///C:/data.db`: with two slashes the
+/// drive letter would be read as a host.
+fn drive_as_host(input: &str) -> Option<String> {
+    let (scheme, rest) = input.split_once("://")?;
+    let bytes = rest.as_bytes();
+    let drive = bytes.len() >= 2
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes.get(2), None | Some(b'/' | b'\\'));
+    drive.then(|| format!("{scheme}:///{rest}"))
+}
+
+/// The file a file engine's URL names.
+///
+/// - `sqlite:///tmp/a.db` and `sqlite://localhost/tmp/a.db` name `/tmp/a.db`.
+/// - `sqlite:///C:/data/a.db` names `C:/data/a.db` (the leading `/` of a
+///   drive path is only URL syntax); on Windows the slashes are turned
+///   round, giving `C:\data\a.db`. Backslashes in the URL are kept.
+/// - `sqlite://server/share/a.db` names the Windows share
+///   `\\server\share\a.db`; elsewhere a host names nothing and is refused.
+fn file_path(url: &url::Url, windows: bool) -> Result<PathBuf> {
+    let mut path = decode(url.path())?;
+    let host = url
+        .host_str()
+        .filter(|h| !h.is_empty() && !h.eq_ignore_ascii_case("localhost"));
+    if let Some(host) = host {
+        if !windows {
+            return Err(Error::config(format!(
+                "the URL names the network share {host}, which only Windows can open; give the file's path"
+            )));
+        }
+        path = format!("\\\\{host}{}", path.replace('/', "\\"));
+        return Ok(PathBuf::from(path));
+    }
+    let b = path.as_bytes();
+    if b.len() >= 3 && b[0] == b'/' && b[1].is_ascii_alphabetic() && b[2] == b':' {
+        path.remove(0);
+    }
+    if path.is_empty() || path == "/" {
+        return Err(Error::config("the URL names no file"));
+    }
+    let drive = path.len() >= 2 && path.as_bytes()[1] == b':';
+    if windows && drive {
+        path = path.replace('/', "\\");
+    }
+    Ok(PathBuf::from(path))
 }
 
 fn decode(raw: &str) -> Result<String> {
@@ -322,6 +374,69 @@ mod tests {
         let config = ConnectionConfig::from_url("sqlite:///tmp/my%20data.db").expect("parses");
         assert_eq!(config.path, Some(PathBuf::from("/tmp/my data.db")));
         assert!(ConnectionConfig::from_url("sqlite:///").is_err());
+    }
+
+    /// The path a file URL names, read as Windows does or as macOS and
+    /// Linux do.
+    fn path_on(url: &str, windows: bool) -> String {
+        ConnectionConfig::from_url_on(url, windows)
+            .unwrap_or_else(|e| panic!("{url}: {e}"))
+            .path
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn windows_drive_paths_lose_the_url_slash_and_use_backslashes() {
+        for url in [
+            "sqlite:///C:/Users/me/My%20data.db",
+            "sqlite://C:/Users/me/My%20data.db",
+            "sqlite:///C:\\Users\\me\\My%20data.db",
+            "sqlite://localhost/C:/Users/me/My%20data.db",
+            "jdbc:sqlite:///C:/Users/me/My%20data.db",
+        ] {
+            assert_eq!(path_on(url, true), r"C:\Users\me\My data.db", "{url}");
+        }
+        assert_eq!(path_on("sqlite:///d:/x.db", true), r"d:\x.db");
+        // Elsewhere a drive path keeps its slashes, but not the URL's.
+        assert_eq!(
+            path_on("sqlite:///C:/Users/me/a.db", false),
+            "C:/Users/me/a.db"
+        );
+        // What the connection form writes (url.ts) reads back to the same file.
+        assert_eq!(
+            path_on("sqlite:///tmp/odd%23name%3F.db", false),
+            "/tmp/odd#name?.db"
+        );
+        // A plain POSIX path is untouched on either.
+        assert_eq!(path_on("sqlite:///tmp/a.db", true), "/tmp/a.db");
+        assert_eq!(path_on("sqlite://localhost/tmp/a.db", false), "/tmp/a.db");
+    }
+
+    #[test]
+    fn a_host_names_a_windows_share() {
+        assert_eq!(
+            path_on("sqlite://server/share/data/a.db", true),
+            r"\\server\share\data\a.db"
+        );
+        let elsewhere = ConnectionConfig::from_url_on("sqlite://server/share/a.db", false);
+        assert!(
+            matches!(&elsewhere, Err(Error::Config { message }) if message.contains("network share")),
+            "{elsewhere:?}"
+        );
+    }
+
+    #[test]
+    fn the_real_platform_reads_drive_urls_its_own_way() {
+        let path = ConnectionConfig::from_url("sqlite:///C:/a.db")
+            .expect("parses")
+            .path
+            .unwrap_or_default();
+        if cfg!(windows) {
+            assert_eq!(path, PathBuf::from(r"C:\a.db"));
+        } else {
+            assert_eq!(path, PathBuf::from("C:/a.db"));
+        }
     }
 
     #[test]

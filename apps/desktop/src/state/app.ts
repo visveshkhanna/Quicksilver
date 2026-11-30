@@ -27,6 +27,7 @@ import type {
 import type { Overrides } from '../keymap/keymap'
 import { setEngines } from '../lib/engines'
 import { type Target, targetKey } from '../lib/target'
+import { forgetTourOffer } from './onboarding'
 
 /**
  * How many rows a run keeps per statement. Rows past it are not read; the
@@ -296,6 +297,7 @@ export function resetApp() {
   reindex.clear()
   forgetGrids()
   forgetHistoryView()
+  forgetTourOffer()
 }
 
 // --- Boot -------------------------------------------------------------------
@@ -388,6 +390,7 @@ let messageTimer: ReturnType<typeof setTimeout> | undefined
  */
 export function say(text: string, error = false, keep = false) {
   const message = { text, error }
+  if (error) ipc.logUiError(text)
   set({ message })
   clearTimeout(messageTimer)
   if (keep) return

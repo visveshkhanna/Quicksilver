@@ -169,3 +169,23 @@ describe('tabs and results', () => {
     expect(formatMs(125_000)).toBe('2 min 5 s')
   })
 })
+
+describe('damaged password files', () => {
+  it('says once that saved passwords will be asked for again, for both files', async () => {
+    const kept = (file: string) => ({
+      kind: 'recovered' as const,
+      file: `/data/${file}`,
+      keptAs: `/data/${file}.corrupt-1`,
+      reason: file.endsWith('key') ? 'it is not a key' : 'its key could not be read',
+    })
+    const { user } = await start({
+      profiles: [pg],
+      catalog,
+      notices: [kept('passwords.key'), kept('passwords.json')],
+    })
+    const notice = await screen.findByText(/Saved passwords could not be read \(it is not a key\)/)
+    await user.click(notice)
+    expect(screen.queryByText(/Saved passwords could not be read/)).toBeNull()
+    expect(useApp.getState().notices).toEqual([])
+  })
+})

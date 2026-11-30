@@ -34,6 +34,16 @@ export async function appInfo(): Promise<AppInfo | null> {
 }
 
 /** The app's name, version and engines, from the backend. Rejects without one. */
+/** Shows the log folder in the OS file manager. */
+export function openLogFolder(): Promise<void> {
+  return invoke('open_log_folder')
+}
+
+/** Writes an error the UI showed into the app's log. Never fails loudly. */
+export function logUiError(message: string): void {
+  if (isTauri()) void invoke('log_ui_error', { message }).catch(() => {})
+}
+
 export function backendInfo(): Promise<AppInfo> {
   return invoke<AppInfo>('app_info')
 }
@@ -150,6 +160,11 @@ export function planCreate(session: number, object: CreateObject): Promise<strin
 /** Creates `object` from statements generated again in Rust; returns them. */
 export function createObject(session: number, object: CreateObject): Promise<string[]> {
   return invoke('create_object', { session, object })
+}
+
+/** The sample shop database's path, made the first time it is asked for. */
+export function sampleDatabase(): Promise<string> {
+  return invoke('sample_database')
 }
 
 /** Creates an empty SQLite database file, which must not exist yet. */

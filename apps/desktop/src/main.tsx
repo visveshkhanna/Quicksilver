@@ -7,6 +7,7 @@ import { guardQuit } from './app/quit'
 import { applyTheme } from './app/theme'
 import { boot, errorText, say } from './state/app'
 import { loadPanelLayout } from './state/layoutStorage'
+import { startUpdateChecks } from './state/updates'
 import './styles.css'
 
 guardContextMenu()
@@ -22,6 +23,8 @@ async function start() {
     try {
       await guardQuit().catch(() => {})
       await Promise.all([boot(), loadPanelLayout()])
+      // A development build is never offered a release.
+      if (!import.meta.env.DEV) void startUpdateChecks()
     } catch (err) {
       say(`Could not load saved state: ${errorText(err)}`, true)
     }

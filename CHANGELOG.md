@@ -8,6 +8,18 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- A welcome page on first launch: import from DBeaver, connect (paste a
+  URL or fill in the fields), or try the sample shop, a SQLite database of
+  customers, products and orders made on the spot. A five-step tour of the
+  keys worth knowing follows the first connection, once; **Take the tour**
+  and **Open the sample shop database** are in the palette.
+- Updates: a check a few seconds after start and every six hours offers a
+  newer release in the status bar, downloads it on a click, and restarts
+  into it. Updates are signed with Quicksilver's own key. **Check for
+  updates** and turning the automatic checks off are in the palette.
+- A log, one file a day in `logs/` in the data directory, the last seven
+  kept: warnings, errors the app showed, and crashes. **Open the log
+  folder** in the command palette shows it.
 - Hold `Mod` for a moment to see the shortcut of every button on screen,
   tab jumps included; they fade out on release or as soon as a shortcut is
   used. The status bar says so, and opens the full list. The empty
@@ -163,6 +175,10 @@ All notable changes are recorded here. The format follows
 
 ### Changed
 
+- Releases are not code-signed (Quicksilver has no Apple or Microsoft
+  certificate); their notes and the docs say how to open them the first
+  time. Only tags with a suffix are pre-releases now, so the updater can
+  find `v0.x` releases.
 - Shortcut hints are a faint tint of the text around them instead of
   outlined boxes, and the toolbar's connection button no longer repeats the
   title bar's `Mod+K`.
@@ -217,6 +233,18 @@ All notable changes are recorded here. The format follows
 
 ### Fixed
 
+- SQLite URLs with a Windows path (`sqlite:///C:/…`, `sqlite://C:/…`,
+  backslashes) name the right file, a host names a Windows share
+  (`\\server\share`), and the connection form writes Windows paths back
+  into URLs that read the same file.
+- DBeaver connections to engines without a driver yet (MySQL, SQL Server
+  and others) are listed in the import as "not supported yet" and cannot be
+  picked, instead of being saved and failing on connect. Ones imported
+  before say so in the navigator.
+- A damaged `passwords.key` no longer stops the app from starting: it is
+  kept aside with the passwords encrypted under it, a new key is made, and
+  saved passwords are asked for again. A damaged `passwords.json` is now
+  reported in the status bar instead of passwords silently going missing.
 - A refused password is recognised by the server's error code (SQLSTATE
   28P01) instead of its wording, so it is asked for again whatever the
   server's language. A rejection another password cannot fix (no

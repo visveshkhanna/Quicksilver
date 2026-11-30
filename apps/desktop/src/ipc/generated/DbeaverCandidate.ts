@@ -36,4 +36,8 @@ alreadyImported: boolean,
 /**
  * Why it cannot be imported, when it cannot.
  */
-skipped: string | null, };
+skipped: string | null, 
+/**
+ * Whether it is skipped only because its engine has no driver yet.
+ */
+unsupported: boolean, };

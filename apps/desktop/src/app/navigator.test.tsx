@@ -139,10 +139,14 @@ describe('finding tables', () => {
 describe('importing from DBeaver', () => {
   it('is offered on first run and brings connections in, folders and all', async () => {
     const { user, backend } = await start({ profiles: [], catalog: [] })
-    await user.click(await screen.findByRole('button', { name: 'Import 2 connections from DBeaver' }))
+    await user.click(await screen.findByRole('button', { name: /^Import 2 connections from DBeaver/ }))
     const dialog = await screen.findByRole('dialog', { name: 'Import from DBeaver' })
     expect(await within(dialog).findByText('Work / Client A')).toBeTruthy()
     expect(within(dialog).getByText('Skipped: elasticsearch connections are not supported')).toBeTruthy()
+    // An engine with no driver yet is listed, labelled, and cannot be picked.
+    expect(within(dialog).getByText('MySQL · not supported yet')).toBeTruthy()
+    const billing = within(dialog).getByText('Billing').closest('label')?.querySelector('input')
+    expect(billing?.disabled).toBe(true)
     await user.click(within(dialog).getByRole('button', { name: 'Import 2 connections' }))
 
     await waitFor(() => expect(backend.called('dbeaver_import')).toHaveLength(1))
@@ -209,6 +213,12 @@ describe('the connection form', () => {
     expect(formatUrl({ ...fields, engine: 'sqlite', path: '/tmp/my db.sqlite' })).toBe(
       'sqlite:///tmp/my%20db.sqlite',
     )
+    // Windows paths, written so Rust reads the same file back.
+    const sqlite = (path: string) => formatUrl({ ...fields, engine: 'sqlite', path })
+    expect(sqlite('C:\\Users\\me\\My data.db')).toBe('sqlite:///C:/Users/me/My%20data.db')
+    expect(sqlite('d:\\x.db')).toBe('sqlite:///d:/x.db')
+    expect(sqlite('\\\\server\\share\\a.db')).toBe('sqlite://server/share/a.db')
+    expect(sqlite('/tmp/odd#name?.db')).toBe('sqlite:///tmp/odd%23name%3F.db')
   })
 })
 

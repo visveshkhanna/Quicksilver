@@ -1,6 +1,6 @@
 ---
 title: Installation
-description: How to build and run Quicksilver from source, and how releases will be published.
+description: How to install Quicksilver, open it the first time, keep it up to date, or build it from source.
 ---
 
 import { Tab, Tabs } from 'fumadocs-ui/components/tabs';
@@ -11,7 +11,7 @@ import { Tab, Tabs } from 'fumadocs-ui/components/tabs';
 
 ## How releases will work
 
-Releases will be published on [GitHub](https://github.com/visveshkhanna/Quicksilver/releases). Each one is built by a workflow when a version tag such as `v0.1.0` is pushed. The release is drafted first, every platform builds into it, and it is published only when all of them succeed. Versions starting with `v0.` are marked as pre-releases.
+Releases will be published on [GitHub](https://github.com/visveshkhanna/Quicksilver/releases). Each one is built by a workflow when a version tag such as `v0.1.0` is pushed. The release is drafted first, every platform builds into it, and it is published only when all of them succeed.
 
 Each release will carry installers for:
 
@@ -20,6 +20,46 @@ Each release will carry installers for:
 - **Windows**: x64, as `.msi` and an `.exe` installer.
 
 Each file gets a build provenance attestation from GitHub.
+
+## Opening it the first time
+
+Quicksilver is free and open source, and its builds are not signed with an Apple or Microsoft certificate. Your OS asks once before opening it:
+
+<Tabs items={['macOS', 'Windows', 'Linux']}>
+<Tab value="macOS">
+
+Drag **Quicksilver** to **Applications**. The first time, right-click it in Applications and choose **Open**, then **Open** again in the dialog. Or run this once:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Quicksilver.app
+```
+
+After that it opens like any app.
+
+</Tab>
+<Tab value="Windows">
+
+Run the `.msi` or the `-setup.exe`. If SmartScreen says it protected your PC, choose **More info**, then **Run anyway**.
+
+</Tab>
+<Tab value="Linux">
+
+Install the `.deb` or `.rpm` with your package manager, or make the AppImage executable (`chmod +x Quicksilver_*.AppImage`) and run it.
+
+</Tab>
+</Tabs>
+
+To check a download really came from this repository's release workflow:
+
+```sh
+gh attestation verify <file> --repo visveshkhanna/Quicksilver
+```
+
+## Updates
+
+Quicksilver checks for a new version a few seconds after it starts, and every six hours after that. When there is one, the status bar offers **Update to …**; it downloads, then offers **Restart to update**. Nothing is installed without that click. Updates are signed with Quicksilver's own key, and an update that does not carry a valid signature is refused.
+
+**Check for updates** in the command palette checks at once, and **Turn automatic update checks off** stops the checks on start. Development builds never check.
 
 ## Build from source
 

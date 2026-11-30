@@ -84,11 +84,12 @@ A statement in the review would have changed no rows or more than one, so the tr
 ## A message about a file in the status bar
 
 - **"… could not be read; it was kept as …".** `profiles.json` or `state.db` was damaged. It was renamed and a fresh one started. The renamed file is kept for you, or for a bug report.
+- **"Saved passwords could not be read …".** `passwords.json`, or the key in `passwords.key`, was damaged. The damaged files were renamed and kept (a damaged key takes the passwords file with it, since they are useless apart), a fresh store was started, and each saved password is asked for again on its next connect.
 - **"… is from a newer Quicksilver; changes are not saved to it."** You ran an older version after a newer one. Your connections are read, but this version does not save over the file. Run the newer version again. For `state.db`, this run keeps its state in memory only.
 
-## Quicksilver does not start
+## Logs
 
-If `passwords.key` exists but does not hold a key (for example, it was edited or truncated), Quicksilver cannot open the password store and quits at start. Move `passwords.key` and `passwords.json` aside; saved passwords are then asked for again.
+Quicksilver writes a log, one file a day, in `logs/` inside the [data directory](/docs/concepts/where-data-lives), and keeps the last seven. It records what the app does, warnings, errors the app showed you, and crashes. Run **Open the log folder** from the command palette (`Mod+Shift+P`) to find it, and attach the latest file to a bug report. It never contains a password.
 
 ## Resetting
 

@@ -28,6 +28,7 @@ import { panelStorage } from '../../state/layoutStorage'
 import { TableDesigner } from '../create/TableDesigner'
 import { SqlEditor } from '../editor/SqlEditor'
 import { schemaSourceFor } from '../editor/schemaSource'
+import { FirstRunWelcome } from '../onboarding/FirstRun'
 import { Results } from '../results/Results'
 import { EditorMenu, TabMenu } from './menus'
 
@@ -45,6 +46,7 @@ const HINTS = [
 export function Workspace() {
   const tabs = useApp((s) => s.tabs)
   const activeId = useApp((s) => s.activeTabId)
+  const hasConnections = useApp((s) => s.profiles.length > 0)
   const active = tabs.find((t) => t.id === activeId)
   // Each tab says where it runs only as far as the tabs differ: nothing
   // when all are on one database, the database when all are on one
@@ -65,8 +67,10 @@ export function Workspace() {
         ) : (
           <TabBody key={active.id} tab={active} />
         )
-      ) : (
+      ) : hasConnections ? (
         <Welcome />
+      ) : (
+        <FirstRunWelcome />
       )}
     </main>
   )
@@ -295,6 +299,7 @@ function TabBody({ tab }: { tab: Tab }) {
         <button
           type="button"
           onClick={() => openDialog({ kind: 'switcher' })}
+          data-tour="database"
           className="relative flex min-w-[7rem] items-center gap-1.5 rounded border border-border px-2 py-0.5 hover:bg-raised"
           title={
             profile
@@ -354,7 +359,7 @@ function TabBody({ tab }: { tab: Tab }) {
       >
         <Panel id="editor" defaultSize={tab.table ? '18%' : '40%'} minSize="60px">
           <EditorMenu tabId={tab.id}>
-            <div className="h-full">
+            <div className="h-full" data-tour="editor">
               <SqlEditor
                 tabId={tab.id}
                 doc={tab.sql}

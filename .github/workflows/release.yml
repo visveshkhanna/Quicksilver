@@ -3,6 +3,13 @@ name: Release
 # Push a tag like v0.1.0 after `pnpm version:set 0.1.0` and a CHANGELOG entry.
 # The release is created as a draft, every platform builds into it, and it is
 # published only when all of them succeed.
+#
+# Builds are not code-signed (Quicksilver has no Apple or Microsoft
+# certificate); the notes say how to open them. Updates are signed with the
+# updater key in the TAURI_SIGNING_PRIVATE_KEY and
+# TAURI_SIGNING_PRIVATE_KEY_PASSWORD secrets, and latest.json is uploaded for
+# the in-app updater. Only tags with a suffix (v0.2.0-beta.1) are
+# pre-releases: the updater reads GitHub's latest release, which never is one.
 on:
   push:
     tags: ["v*"]
@@ -41,8 +48,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           node scripts/version.mjs notes "$GITHUB_REF_NAME" > notes.md
+          cat .github/release-notes-footer.md >> notes.md
           prerelease=""
-          case "$GITHUB_REF_NAME" in v0.*|*-*) prerelease="--prerelease" ;; esac
+          case "$GITHUB_REF_NAME" in *-*) prerelease="--prerelease" ;; esac
           gh release create "$GITHUB_REF_NAME" --draft $prerelease \
             --title "Quicksilver ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag
           id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq ".[] | select(.tag_name == \"$GITHUB_REF_NAME\") | .id")
@@ -98,15 +106,28 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Test
         run: cargo test --workspace --locked
+      - name: The updater key is there
+        shell: bash
+        env:
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::error::Add the TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD secrets (see AGENTS.md, Versions and releases)."
+            exit 1
+          fi
       - name: Build and upload
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           releaseId: ${{ needs.draft.outputs.release-id }}
           projectPath: apps/desktop
           tauriScript: pnpm tauri
-          args: ${{ matrix.args }}
+          # Signed update bundles and latest.json for the in-app updater.
+          args: ${{ matrix.args }} --config src-tauri/tauri.updater.conf.json
+          includeUpdaterJson: true
       - name: Attest build provenance
         uses: actions/attest-build-provenance@v4
         with:

@@ -69,6 +69,8 @@ pub struct Candidate {
     pub already_imported: bool,
     /// Why it cannot be imported, when it cannot.
     pub skipped: Option<String>,
+    /// Whether it is skipped only because its engine has no driver yet.
+    pub unsupported: bool,
 }
 
 /// What an import did.
@@ -126,22 +128,41 @@ pub fn default_workspaces() -> Vec<PathBuf> {
     found
 }
 
+/// Why a connection to `engine` cannot be imported when this build has no
+/// driver for it: saved, it could never connect.
+fn no_driver(engine: Engine) -> String {
+    format!("{} is not supported yet", engine.display_name())
+}
+
 /// Describes the connections saved in `workspaces`, marking those that
-/// `existing` profiles already point at.
-pub fn scan(workspaces: &[PathBuf], existing: &[Profile]) -> Scan {
+/// `existing` profiles already point at, and those whose engine
+/// `supported` says this build cannot connect to.
+pub fn scan(
+    workspaces: &[PathBuf],
+    existing: &[Profile],
+    supported: &dyn Fn(Engine) -> bool,
+) -> Scan {
     let read = read(workspaces);
     let candidates = read
         .found
         .iter()
-        .map(|f| Candidate {
-            key: f.key.clone(),
-            name: f.name.clone(),
-            project: f.project.clone(),
-            engine: f.engine,
-            summary: f.summary.clone(),
-            has_password: f.password().is_some(),
-            already_imported: f.already_imported(existing),
-            skipped: f.fields.as_ref().err().cloned(),
+        .map(|f| {
+            let unsupported = f.fields.is_ok() && f.engine.is_some_and(|e| !supported(e));
+            Candidate {
+                key: f.key.clone(),
+                name: f.name.clone(),
+                project: f.project.clone(),
+                engine: f.engine,
+                summary: f.summary.clone(),
+                has_password: f.password().is_some(),
+                already_imported: f.already_imported(existing),
+                skipped: match (&f.fields, f.engine) {
+                    (Err(reason), _) => Some(reason.clone()),
+                    (Ok(_), Some(engine)) if unsupported => Some(no_driver(engine)),
+                    _ => None,
+                },
+                unsupported,
+            }
         })
         .collect();
     Scan {
@@ -157,7 +178,13 @@ pub fn scan(workspaces: &[PathBuf], existing: &[Profile]) -> Scan {
 /// `passwords` is set. A connection with no password to bring along is saved
 /// to ask for one when it connects. Connections that cannot be imported, or
 /// that a saved profile already points at, are reported as skipped.
-pub fn import(store: &Store, workspaces: &[PathBuf], keys: &[String], passwords: bool) -> Imported {
+pub fn import(
+    store: &Store,
+    workspaces: &[PathBuf],
+    keys: &[String],
+    passwords: bool,
+    supported: &dyn Fn(Engine) -> bool,
+) -> Imported {
     let read = read(workspaces);
     let existing = store.profiles();
     let mut result = Imported {
@@ -183,6 +210,10 @@ pub fn import(store: &Store, workspaces: &[PathBuf], keys: &[String], passwords:
                 continue;
             }
         };
+        if !supported(fields.engine) {
+            result.skipped.push(skip(no_driver(fields.engine)));
+            continue;
+        }
         if found.already_imported(&existing) {
             result
                 .skipped
@@ -944,10 +975,48 @@ mod tests {
         assert!(decrypt(b"{}").is_err());
     }
 
+    /// Every engine has a driver, as far as these tests care.
+    fn all(_: Engine) -> bool {
+        true
+    }
+
+    #[test]
+    fn connections_without_a_driver_are_offered_as_not_supported_yet() {
+        let dir = workspace();
+        let only_postgres = |e: Engine| e == Engine::Postgres;
+        let scan = scan(&[dir.path().to_path_buf()], &[], &only_postgres);
+        let shop = candidate(&scan, "Clients/maria");
+        assert!(shop.unsupported);
+        assert_eq!(
+            shop.skipped.as_deref(),
+            Some("MariaDB is not supported yet")
+        );
+        let orders = candidate(&scan, "General/pg-1");
+        assert!(!orders.unsupported);
+        assert_eq!(orders.skipped, None);
+        // A connection skipped for another reason is not "unsupported".
+        assert!(!candidate(&scan, "General/es-1").unsupported);
+
+        // Asked for anyway, it is refused rather than saved.
+        let data = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+        let store = Store::open(DataDir::at(data.path()), Box::new(MemorySecrets::new()))
+            .unwrap_or_else(|e| panic!("{e}"));
+        let result = import(
+            &store,
+            &[dir.path().to_path_buf()],
+            &["Clients/maria".to_owned()],
+            false,
+            &only_postgres,
+        );
+        assert!(result.imported.is_empty());
+        assert_eq!(result.skipped[0].reason, "MariaDB is not supported yet");
+        assert!(store.profiles().is_empty());
+    }
+
     #[test]
     fn a_scan_maps_connections_and_never_holds_a_password() {
         let dir = workspace();
-        let scan = scan(&[dir.path().to_path_buf()], &[]);
+        let scan = scan(&[dir.path().to_path_buf()], &[], &all);
         assert!(scan.found);
         assert_eq!(scan.candidates.len(), 6, "{scan:?}");
 
@@ -1008,7 +1077,7 @@ mod tests {
         ]
         .map(str::to_owned)
         .to_vec();
-        let result = import(&store, &workspaces, &keys, true);
+        let result = import(&store, &workspaces, &keys, true, &all);
         assert_eq!(result.imported.len(), 3, "{result:?}");
         assert_eq!(result.skipped.len(), 2, "{result:?}");
 
@@ -1035,10 +1104,10 @@ mod tests {
         assert_eq!(local.auth, Auth::NoPassword);
 
         // Everything imported is now marked, and importing it again skips it.
-        let again = scan(&workspaces, &store.profiles());
+        let again = scan(&workspaces, &store.profiles(), &all);
         assert!(candidate(&again, "General/pg-1").already_imported);
         assert!(!candidate(&again, "Clients/maria").already_imported);
-        let twice = import(&store, &workspaces, &keys[..1], true);
+        let twice = import(&store, &workspaces, &keys[..1], true, &all);
         assert!(twice.imported.is_empty());
         assert_eq!(twice.skipped.len(), 1);
     }
@@ -1050,7 +1119,7 @@ mod tests {
         let store = Store::open(DataDir::at(data.path()), Box::new(MemorySecrets::new()))
             .unwrap_or_else(|e| panic!("{e}"));
         let keys = ["General/pg-url".to_owned(), "Clients/maria".to_owned()];
-        let result = import(&store, &[dir.path().to_path_buf()], &keys, false);
+        let result = import(&store, &[dir.path().to_path_buf()], &keys, false, &all);
         assert_eq!(result.imported.len(), 2, "{result:?}");
         for profile in &result.imported {
             assert_eq!(profile.fields.auth, Auth::Saved);

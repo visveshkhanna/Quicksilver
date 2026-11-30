@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { Group, Panel, Separator, useDefaultLayout } from 'react-resizable-panels'
 import { ConnectionForm } from '../features/connections/ConnectionForm'
 import { ImportDbeaver } from '../features/connections/ImportDbeaver'
@@ -7,11 +7,13 @@ import { CreateNamed, ReviewCreate } from '../features/create/CreateDialogs'
 import { Confirm, ConfirmRun, InsertRow, Prompt, ReviewChanges } from '../features/editing/EditDialogs'
 import { SidePanel } from '../features/inspector/Inspector'
 import { Navigator } from '../features/navigator/Navigator'
+import { Tour } from '../features/onboarding/Tour'
 import { Shortcuts } from '../features/settings/Shortcuts'
 import { CommandPalette, DatabaseSwitcher, FavouritePicker, GoToObject } from '../features/switcher/Switchers'
 import { Workspace } from '../features/workspace/Workspace'
 import { useApp } from '../state/app'
 import { panelStorage } from '../state/layoutStorage'
+import { startTourOnce } from '../state/onboarding'
 import { useShortcuts } from './commands'
 import { watchHold } from './hold'
 import { StatusBar } from './StatusBar'
@@ -23,6 +25,13 @@ const SEPARATOR = 'w-px bg-border transition-colors hover:bg-accent data-[separa
 export function App() {
   useShortcuts()
   useEffect(() => watchHold(), [])
+  // The tour, once, when the first connection arrives (made, imported, or the sample).
+  const hasConnections = useApp((s) => s.profiles.length > 0)
+  const hadConnections = useRef(hasConnections)
+  useEffect(() => {
+    if (hasConnections && !hadConnections.current) startTourOnce()
+    hadConnections.current = hasConnections
+  }, [hasConnections])
   const panels = useApp((s) => s.panels)
   const dialog = useApp((s) => s.dialog)
   const layout = useDefaultLayout({
@@ -79,6 +88,7 @@ export function App() {
       )}
       {dialog?.kind === 'reviewCreate' && <ReviewCreate />}
       <PasswordPrompt />
+      <Tour />
     </div>
   )
 }

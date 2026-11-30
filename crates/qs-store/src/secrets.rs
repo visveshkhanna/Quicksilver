@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::dirs::DataDir;
 use crate::files::write_atomic;
+use crate::{Notice, Recovered};
 
 /// Somewhere passwords can be kept, one per profile id.
 pub trait Secrets: Send + Sync {
@@ -52,21 +53,36 @@ pub struct EncryptedFile {
 }
 
 impl EncryptedFile {
-    /// Opens the passwords in `dir`, making the key on first use. A
-    /// passwords file that cannot be read is moved aside and the store
-    /// starts empty; its passwords are asked for again.
-    pub fn open(dir: &DataDir) -> Result<EncryptedFile> {
-        let key = load_or_make_key(&dir.password_key())?;
+    /// Opens the passwords in `dir`, making the key on first use.
+    ///
+    /// Nothing here stops the app from starting. A passwords file that
+    /// cannot be read is moved aside and the store starts empty. A key that
+    /// cannot be read is moved aside with the passwords encrypted under it
+    /// (both kept, in case the key can be restored), and a new key is made.
+    /// Either way the passwords are asked for again, and the returned
+    /// notices say why.
+    pub fn open(dir: &DataDir) -> Result<(EncryptedFile, Vec<Notice>)> {
+        let mut notices = Vec::new();
         let path = dir.passwords();
+        let key = match load_or_make_key(&dir.password_key()) {
+            Ok(key) => key,
+            Err(KeyProblem::Unreadable(reason)) => {
+                notices.push(set_aside(&dir.password_key(), &reason)?);
+                if path.exists() {
+                    notices.push(set_aside(
+                        &path,
+                        "its key could not be read, so its passwords cannot be decrypted",
+                    )?);
+                }
+                load_or_make_key(&dir.password_key()).map_err(KeyProblem::into_error)?
+            }
+            Err(KeyProblem::Other(err)) => return Err(err),
+        };
         let entries = match std::fs::read(&path) {
             Ok(bytes) => match serde_json::from_slice::<File>(&bytes) {
                 Ok(file) => file.entries,
                 Err(err) => {
-                    let kept = crate::files::move_aside(&path, crate::now_ms())?;
-                    tracing::warn!(
-                        "the passwords file could not be read ({err}); kept as {}",
-                        kept.display()
-                    );
+                    notices.push(set_aside(&path, &err.to_string())?);
                     BTreeMap::new()
                 }
             },
@@ -80,11 +96,14 @@ impl EncryptedFile {
         };
         let cipher =
             Aes256Gcm::new_from_slice(&key).map_err(|_| Error::internal("bad key length"))?;
-        Ok(EncryptedFile {
-            path,
-            cipher,
-            entries: Mutex::new(entries),
-        })
+        Ok((
+            EncryptedFile {
+                path,
+                cipher,
+                entries: Mutex::new(entries),
+            },
+            notices,
+        ))
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, String>> {
@@ -178,29 +197,62 @@ impl Secrets for EncryptedFile {
     }
 }
 
+/// Why the key could not be had.
+enum KeyProblem {
+    /// The file is there but is not a key; it can be set aside.
+    Unreadable(String),
+    /// Anything else (no permission, a full disk): reported as it is.
+    Other(Error),
+}
+
+impl KeyProblem {
+    fn into_error(self) -> Error {
+        match self {
+            KeyProblem::Unreadable(reason) => Error::storage(reason),
+            KeyProblem::Other(err) => err,
+        }
+    }
+}
+
+/// Moves `path` aside and says so, for the UI.
+fn set_aside(path: &Path, reason: &str) -> Result<Notice> {
+    let kept_as = crate::files::move_aside(path, crate::now_ms())?;
+    tracing::warn!(
+        "{} could not be read ({reason}); kept as {}",
+        path.display(),
+        kept_as.display()
+    );
+    Ok(Notice::Recovered(Recovered {
+        file: path.to_path_buf(),
+        kept_as,
+        reason: reason.to_owned(),
+    }))
+}
+
 /// The key at `path`, made and saved (readable only by the user) if there
 /// is none yet.
-fn load_or_make_key(path: &Path) -> Result<[u8; KEY_LEN]> {
+fn load_or_make_key(path: &Path) -> std::result::Result<[u8; KEY_LEN], KeyProblem> {
     match std::fs::read_to_string(path) {
-        Ok(text) => {
-            let bytes = hex::decode(text.trim())
-                .map_err(|_| Error::storage(format!("{} is not a key", path.display())))?;
-            bytes
-                .try_into()
-                .map_err(|_| Error::storage(format!("{} is not a key", path.display())))
+        Ok(text) => hex::decode(text.trim())
+            .ok()
+            .and_then(|bytes| <[u8; KEY_LEN]>::try_from(bytes).ok())
+            .ok_or_else(|| KeyProblem::Unreadable("it is not a key".into())),
+        Err(err) if err.kind() == std::io::ErrorKind::InvalidData => {
+            Err(KeyProblem::Unreadable("it is not text".into()))
         }
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
             let mut key = [0u8; KEY_LEN];
             getrandom::fill(&mut key)
-                .map_err(|e| Error::internal(format!("no randomness: {e}")))?;
-            write_atomic(path, format!("{}\n", hex::encode(key)).as_bytes())?;
-            private(path)?;
+                .map_err(|e| KeyProblem::Other(Error::internal(format!("no randomness: {e}"))))?;
+            write_atomic(path, format!("{}\n", hex::encode(key)).as_bytes())
+                .map_err(KeyProblem::Other)?;
+            private(path).map_err(KeyProblem::Other)?;
             Ok(key)
         }
-        Err(err) => Err(Error::storage(format!(
+        Err(err) => Err(KeyProblem::Other(Error::storage(format!(
             "could not read {}: {err}",
             path.display()
-        ))),
+        )))),
     }
 }
 
@@ -283,18 +335,20 @@ mod tests {
     #[test]
     fn the_encrypted_file_behaves_like_any_secret_store() -> Result<()> {
         let (_tmp, dir) = dir()?;
-        round_trip(&EncryptedFile::open(&dir)?, "profile")
+        round_trip(&EncryptedFile::open(&dir)?.0, "profile")
     }
 
     #[test]
     fn passwords_survive_a_restart_and_never_appear_in_the_file() -> Result<()> {
         let (_tmp, dir) = dir()?;
-        EncryptedFile::open(&dir)?.set("prod", "hunter2-long-enough")?;
+        EncryptedFile::open(&dir)?
+            .0
+            .set("prod", "hunter2-long-enough")?;
         let text =
             std::fs::read_to_string(dir.passwords()).map_err(|e| Error::internal(e.to_string()))?;
         assert!(!text.contains("hunter2"), "{text}");
         assert_eq!(
-            EncryptedFile::open(&dir)?.get("prod")?.as_deref(),
+            EncryptedFile::open(&dir)?.0.get("prod")?.as_deref(),
             Some("hunter2-long-enough")
         );
         #[cfg(unix)]
@@ -314,7 +368,7 @@ mod tests {
     #[test]
     fn an_entry_cannot_be_moved_to_another_profile_or_read_with_another_key() -> Result<()> {
         let (_tmp, dir) = dir()?;
-        let store = EncryptedFile::open(&dir)?;
+        let store = EncryptedFile::open(&dir)?.0;
         store.set("a", "secret")?;
         let sealed = store.lock().get("a").cloned().unwrap_or_default();
         store.lock().insert("b".into(), sealed);
@@ -322,7 +376,7 @@ mod tests {
 
         // A lost key makes saved passwords unreadable, not an error.
         std::fs::remove_file(dir.password_key()).map_err(|e| Error::internal(e.to_string()))?;
-        assert_eq!(EncryptedFile::open(&dir)?.get("a")?, None);
+        assert_eq!(EncryptedFile::open(&dir)?.0.get("a")?, None);
         Ok(())
     }
 
@@ -331,7 +385,11 @@ mod tests {
         let (_tmp, dir) = dir()?;
         std::fs::create_dir_all(dir.root()).map_err(|e| Error::internal(e.to_string()))?;
         std::fs::write(dir.passwords(), "not json").map_err(|e| Error::internal(e.to_string()))?;
-        let store = EncryptedFile::open(&dir)?;
+        let (store, notices) = EncryptedFile::open(&dir)?;
+        assert!(
+            matches!(notices.as_slice(), [Notice::Recovered(r)] if r.file == dir.passwords()),
+            "{notices:?}"
+        );
         assert_eq!(store.get("a")?, None);
         store.set("a", "x")?;
         let kept = std::fs::read_dir(dir.root())
@@ -339,6 +397,39 @@ mod tests {
             .filter_map(|e| e.ok())
             .any(|e| e.file_name().to_string_lossy().contains("corrupt"));
         assert!(kept);
+        Ok(())
+    }
+
+    #[test]
+    fn a_damaged_key_is_kept_aside_with_its_passwords_and_a_new_one_made() -> Result<()> {
+        let (_tmp, dir) = dir()?;
+        EncryptedFile::open(&dir)?.0.set("prod", "hunter2")?;
+        std::fs::write(dir.password_key(), "not a key at all")
+            .map_err(|e| Error::internal(e.to_string()))?;
+
+        let (store, notices) = EncryptedFile::open(&dir)?;
+        let files: Vec<_> = notices
+            .iter()
+            .map(|n| match n {
+                Notice::Recovered(r) => r.file.clone(),
+                Notice::NewerFormat { file, .. } => file.clone(),
+            })
+            .collect();
+        assert_eq!(files, [dir.password_key(), dir.passwords()]);
+        // The app starts; the password is asked for again, and saving works.
+        assert_eq!(store.get("prod")?, None);
+        store.set("prod", "again")?;
+        assert_eq!(
+            EncryptedFile::open(&dir)?.0.get("prod")?.as_deref(),
+            Some("again")
+        );
+        // Both damaged files are kept, in case the key can be restored.
+        let kept = std::fs::read_dir(dir.root())
+            .map_err(|e| Error::internal(e.to_string()))?
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().contains("corrupt"))
+            .count();
+        assert_eq!(kept, 2);
         Ok(())
     }
 }

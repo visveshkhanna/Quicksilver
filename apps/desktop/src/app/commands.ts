@@ -4,6 +4,7 @@
 import { useEffect } from 'react'
 import { editorFor, selectionIn } from '../features/editor/registry'
 import { formatIn } from '../features/editor/SqlEditor'
+import * as ipc from '../ipc/commands'
 import { bindingFor, currentPlatform, tabJump } from '../keymap/keymap'
 import { engineInfo } from '../lib/engines'
 import {
@@ -31,6 +32,8 @@ import {
 } from '../state/app'
 import { newDatabase, newSchema, openTableDesigner, reviewDesign } from '../state/create'
 import { askClearHistory, favouriteActiveTab } from '../state/favourites'
+import { openSample, startTour } from '../state/onboarding'
+import { checkForUpdate, setAutomaticUpdates, useUpdate } from '../state/updates'
 
 export type Command = {
   id: string
@@ -265,6 +268,44 @@ export const COMMANDS: readonly Command[] = [
     run: () => {
       const id = activeTab()?.profileId
       if (id) void disconnectProfile(id)
+    },
+  },
+  {
+    id: 'take-tour',
+    title: 'Take the tour',
+    enabled: always,
+    run: startTour,
+  },
+  {
+    id: 'open-sample',
+    title: 'Open the sample shop database',
+    enabled: always,
+    run: () => void openSample(),
+  },
+  {
+    id: 'check-updates',
+    title: 'Check for updates',
+    enabled: always,
+    run: () => void checkForUpdate(true),
+  },
+  {
+    id: 'update-checks-off',
+    title: 'Turn automatic update checks off',
+    enabled: () => useUpdate.getState().automatic,
+    run: () => setAutomaticUpdates(false),
+  },
+  {
+    id: 'update-checks-on',
+    title: 'Turn automatic update checks on',
+    enabled: () => !useUpdate.getState().automatic,
+    run: () => setAutomaticUpdates(true),
+  },
+  {
+    id: 'open-log-folder',
+    title: 'Open the log folder',
+    enabled: always,
+    run: () => {
+      ipc.openLogFolder().catch((err) => say(`Could not open the log folder: ${errorText(err)}`, true))
     },
   },
   {

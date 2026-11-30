@@ -10,6 +10,7 @@
 
 pub mod create;
 pub mod edit;
+pub mod sample;
 pub mod saved;
 pub mod store;
 

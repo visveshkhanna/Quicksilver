@@ -11,6 +11,7 @@ import type {
   DbeaverScan,
   HistoryEntry,
   HistoryQuery,
+  Notice,
   Profile,
   ProfileFields,
   QueryFields,
@@ -147,10 +148,13 @@ export function fakeBackend({
   profiles = [] as Profile[],
   catalog = [] as CatalogEntry[],
   needsPassword = new Set<string>(),
+  notices = [] as Notice[],
+  /** Whether the tour was seen before; most tests do not want it popping up. */
+  tourSeen = true,
 } = {}) {
   const calls: Call[] = []
   const buffers = new Map<string, unknown>()
-  const layout = new Map<string, unknown>()
+  const layout = new Map<string, unknown>(tourSeen ? [['tourSeen', true]] : [])
   const saved = new Map<string, string>()
   const history: HistoryEntry[] = []
   let queries: SavedQuery[] = []
@@ -183,7 +187,7 @@ export function fakeBackend({
       case 'buffers':
         return [...buffers.values()]
       case 'store_notices':
-        return []
+        return [...notices]
       case 'history':
         return fakeHistory(history, (args.query ?? {}) as HistoryQuery)
       case 'clear_history': {
@@ -338,6 +342,8 @@ export function fakeBackend({
         return fakeCreate(args.object as CreateObject)
       case 'create_sqlite_file':
         return null
+      case 'sample_database':
+        return '/data/sample/shop.db'
       case 'statement_at': {
         // Statements end at `;`: the one the cursor is in, trimmed.
         const script = args.script as string
@@ -525,7 +531,7 @@ export function fakeBackend({
 
 // --- DBeaver import (`dbeaver_scan`, `dbeaver_import`) ---------------------
 
-/** What the fake `dbeaver_scan` finds: two importable connections and one that is not. */
+/** What the fake `dbeaver_scan` finds: two importable connections, one that is not, and one with no driver yet. */
 export const DBEAVER_CANDIDATES: DbeaverCandidate[] = [
   {
     key: 'General/pg-orders',
@@ -536,6 +542,7 @@ export const DBEAVER_CANDIDATES: DbeaverCandidate[] = [
     hasPassword: true,
     alreadyImported: false,
     skipped: null,
+    unsupported: false,
   },
   {
     key: 'General/lite',
@@ -546,6 +553,7 @@ export const DBEAVER_CANDIDATES: DbeaverCandidate[] = [
     hasPassword: false,
     alreadyImported: false,
     skipped: null,
+    unsupported: false,
   },
   {
     key: 'General/es',
@@ -556,6 +564,18 @@ export const DBEAVER_CANDIDATES: DbeaverCandidate[] = [
     hasPassword: false,
     alreadyImported: false,
     skipped: 'elasticsearch connections are not supported',
+    unsupported: false,
+  },
+  {
+    key: 'General/mysql',
+    name: 'Billing',
+    project: null,
+    engine: 'mysql',
+    summary: 'bill@mysql.example.com:3306/billing',
+    hasPassword: true,
+    alreadyImported: false,
+    skipped: 'MySQL is not supported yet',
+    unsupported: true,
   },
 ]
 

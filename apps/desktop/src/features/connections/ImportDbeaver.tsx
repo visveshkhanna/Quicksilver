@@ -3,9 +3,11 @@
 // pass through the UI.
 
 import { useEffect, useMemo, useState } from 'react'
+import { EngineBadge } from '../../app/EngineBadge'
 import { Icon } from '../../app/icons'
 import { Button, Modal } from '../../app/ui'
 import { type DbeaverCandidate, type DbeaverScan, dbeaverScan } from '../../ipc/store'
+import { engineInfo } from '../../lib/engines'
 import { closeDialog, errorText, importDbeaver, reveal } from '../../state/app'
 
 /** Whether a candidate can be ticked. */
@@ -34,7 +36,14 @@ export function ImportDbeaver() {
       const key = c.project ?? ''
       byFolder.set(key, [...(byFolder.get(key) ?? []), c])
     }
-    return [...byFolder.entries()].sort(([a], [b]) => a.localeCompare(b))
+    // Within a folder, what can be imported first; engines without a driver last.
+    const rank = (c: DbeaverCandidate) => (c.unsupported ? 2 : importable(c) ? 0 : 1)
+    return [...byFolder.entries()]
+      .map(([folder, list]): [string, DbeaverCandidate[]] => [
+        folder,
+        [...list].sort((a, b) => rank(a) - rank(b)),
+      ])
+      .sort(([a], [b]) => a.localeCompare(b))
   }, [scan])
 
   const toggle = (key: string, on: boolean) =>
@@ -116,19 +125,26 @@ export function ImportDbeaver() {
                         disabled={!importable(c)}
                         onChange={(e) => toggle(c.key, e.target.checked)}
                       />
+                      {c.engine ? <EngineBadge engine={c.engine} /> : <span className="size-4 shrink-0" />}
                       <span className="min-w-0 flex-1">
                         <span className="block truncate">{c.name}</span>
                         <span
-                          className={`block truncate text-[11px] ${c.skipped ? 'text-warning' : 'text-muted'}`}
+                          className={`block truncate text-[11px] ${c.skipped && !c.unsupported ? 'text-warning' : 'text-muted'}`}
                         >
-                          {c.skipped
-                            ? `Skipped: ${c.skipped}`
-                            : c.alreadyImported
-                              ? 'Already imported'
-                              : c.summary}
+                          {c.unsupported
+                            ? c.summary
+                            : c.skipped
+                              ? `Skipped: ${c.skipped}`
+                              : c.alreadyImported
+                                ? 'Already imported'
+                                : c.summary}
                         </span>
                       </span>
-                      <span className="shrink-0 text-[11px] text-muted">{c.engine ?? ''}</span>
+                      {c.unsupported && (
+                        <span className="shrink-0 rounded-full border border-border px-2 py-0.5 text-[11px] text-muted">
+                          {c.engine ? engineInfo(c.engine).name : ''} · not supported yet
+                        </span>
+                      )}
                     </label>
                   ))}
                 </div>

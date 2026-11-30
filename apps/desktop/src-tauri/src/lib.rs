@@ -3,6 +3,7 @@
 
 mod commands;
 mod import;
+mod logs;
 mod saved;
 
 use std::sync::Arc;
@@ -39,17 +40,41 @@ fn quit_app(app: tauri::AppHandle) {
     app.exit(0);
 }
 
+/// Keeps the log writer running until the app exits.
+struct LogGuard(
+    #[allow(dead_code)] std::sync::Mutex<Option<tracing_appender::non_blocking::WorkerGuard>>,
+);
+
+/// Shows the log folder in the OS file manager.
+#[tauri::command]
+fn open_log_folder(store: tauri::State<'_, Arc<Store>>) -> Result<(), qs_core::Error> {
+    logs::reveal(&logs::dir(store.dir().root()))
+        .map_err(|err| qs_core::Error::internal(format!("could not open the log folder: {err}")))
+}
+
+/// Writes an error the UI showed into the log, so a bug report has it.
+#[tauri::command]
+fn log_ui_error(message: String) {
+    tracing::warn!(target: "ui", "{message}");
+}
+
 /// Builds and runs the app until its last window closes.
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .manage(qs_service::Service::new())
         .setup(|app| {
             let channel = Channel::current();
             let dir = DataDir::for_channel(&app.path().app_data_dir()?, channel);
-            let secrets = EncryptedFile::open(&dir)?;
-            let store = Store::open(dir, Box::new(secrets))?;
+            // Kept for the life of the app; dropping it stops the log writer.
+            if let Some(guard) = logs::init(dir.root()) {
+                app.manage(LogGuard(std::sync::Mutex::new(Some(guard))));
+            }
+            let (secrets, password_notices) = EncryptedFile::open(&dir)?;
+            let store = Store::open(dir, Box::new(secrets))?.with_notices(password_notices);
             for notice in store.notices() {
                 tracing::warn!("{notice:?}");
             }
@@ -58,6 +83,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
+            open_log_folder,
+            log_ui_error,
             commands::connect,
             commands::disconnect,
             commands::run,
@@ -81,6 +108,7 @@ pub fn run() {
             commands::plan_create,
             commands::create_object,
             commands::create_sqlite_file,
+            commands::sample_database,
             commands::statement_at,
             saved::store_notices,
             saved::list_profiles,

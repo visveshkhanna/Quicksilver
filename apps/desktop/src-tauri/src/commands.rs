@@ -252,6 +252,17 @@ pub async fn create_object(
     service.create(session, &object).await
 }
 
+/// The sample shop database, made in the data directory the first time it
+/// is asked for, and its path.
+#[tauri::command]
+pub async fn sample_database(store: State<'_, Arc<Store>>) -> Result<std::path::PathBuf> {
+    let path = store.dir().root().join("sample").join("shop.db");
+    if !path.exists() {
+        qs_service::sample::create(&path).await?;
+    }
+    Ok(path)
+}
+
 /// Creates an empty SQLite database file at `path`, which must not exist.
 /// An empty file is a valid empty database.
 #[tauri::command]

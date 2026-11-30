@@ -113,6 +113,13 @@ impl Store {
         &self.dir
     }
 
+    /// Adds notices from opening other files (the password store), for the
+    /// UI to show with the store's own.
+    pub fn with_notices(mut self, notices: impl IntoIterator<Item = Notice>) -> Store {
+        self.notices.extend(notices);
+        self
+    }
+
     /// What happened while opening, for the UI to show once.
     pub fn notices(&self) -> &[Notice] {
         &self.notices

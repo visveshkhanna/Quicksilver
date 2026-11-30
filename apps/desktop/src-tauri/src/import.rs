@@ -17,6 +17,7 @@ pub async fn dbeaver_scan(store: State<'_, Arc<Store>>) -> Result<dbeaver::Scan>
     Ok(dbeaver::scan(
         &dbeaver::default_workspaces(),
         &store.profiles(),
+        &|engine| qs_service::EngineInfo::of(engine).available,
     ))
 }
 
@@ -34,5 +35,6 @@ pub async fn dbeaver_import(
         &dbeaver::default_workspaces(),
         &keys,
         passwords,
+        &|engine| qs_service::EngineInfo::of(engine).available,
     ))
 }

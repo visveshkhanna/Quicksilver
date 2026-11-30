@@ -3,6 +3,7 @@ import { type AppInfo, appInfo } from '../ipc/commands'
 import { currentPlatform } from '../keymap/keymap'
 import { formatMs } from '../lib/target'
 import { activeTab, clearMessage, dismissNotice, openDialog, useApp } from '../state/app'
+import { installUpdate, restartToUpdate, useUpdate } from '../state/updates'
 
 /** Rows, timing, target and mode for the front tab; messages; the version. */
 export function StatusBar() {
@@ -59,16 +60,22 @@ export function StatusBar() {
         </span>
       )}
       {notice && (
-        <button type="button" onClick={() => dismissNotice(0)} className="text-warning" title="Dismiss">
-          {notice.kind === 'recovered'
-            ? `${notice.file} could not be read; it was kept as ${notice.keptAs}.`
-            : `${notice.file} is from a newer Quicksilver; changes are not saved to it.`}
+        <button
+          type="button"
+          onClick={() => (passwordsNotice(notice) ? dismissPasswordNotices() : dismissNotice(0))}
+          className="min-w-0 truncate text-warning"
+          title={`${noticeText(notice)} (click to dismiss)`}
+        >
+          {noticeText(notice)}
         </button>
       )}
+      <span className="flex-1" />
+      <UpdateButton />
       <button
         type="button"
         onClick={() => openDialog({ kind: 'shortcuts' })}
-        className="ml-auto rounded px-1 hover:bg-raised hover:text-fg"
+        data-tour="hold"
+        className="rounded px-1 hover:bg-raised hover:text-fg"
         title="Every shortcut, and changing them"
       >
         Hold {currentPlatform() === 'mac' ? '⌘' : 'Ctrl'} for shortcuts
@@ -76,4 +83,61 @@ export function StatusBar() {
       <span>{backend}</span>
     </footer>
   )
+}
+
+type Notice = ReturnType<typeof useApp.getState>['notices'][number]
+
+/** Whether a notice is about the saved-password files. */
+function passwordsNotice(notice: Notice): boolean {
+  return /passwords\.(key|json)$/.test(notice.file)
+}
+
+function noticeText(notice: Notice): string {
+  if (notice.kind === 'recovered' && passwordsNotice(notice)) {
+    return `Saved passwords could not be read (${notice.reason}), so each is asked for again. The old file was kept as ${notice.keptAs}.`
+  }
+  return notice.kind === 'recovered'
+    ? `${notice.file} could not be read; it was kept as ${notice.keptAs}.`
+    : `${notice.file} is from a newer Quicksilver; changes are not saved to it.`
+}
+
+/** A damaged key sets aside both password files: one message, dismissed together. */
+function dismissPasswordNotices() {
+  useApp.setState((s) => ({ notices: s.notices.filter((n) => !passwordsNotice(n)) }))
+}
+
+/** A newer version: offered, downloading, then ready to restart into. */
+function UpdateButton() {
+  const update = useUpdate()
+  if (update.status === 'available') {
+    return (
+      <button
+        type="button"
+        onClick={() => void installUpdate()}
+        title={update.notes ?? `Download and install Quicksilver ${update.version}`}
+        className="rounded bg-accent-solid px-1.5 font-medium text-white hover:brightness-110"
+      >
+        Update to {update.version}
+      </button>
+    )
+  }
+  if (update.status === 'downloading') {
+    return (
+      <span role="status" className="text-accent">
+        Downloading {update.version}…{update.percent !== null && ` ${update.percent}%`}
+      </span>
+    )
+  }
+  if (update.status === 'ready') {
+    return (
+      <button
+        type="button"
+        onClick={() => void restartToUpdate()}
+        className="rounded bg-accent-solid px-1.5 font-medium text-white hover:brightness-110"
+      >
+        Restart to update
+      </button>
+    )
+  }
+  return null
 }

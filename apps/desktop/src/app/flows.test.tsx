@@ -51,7 +51,7 @@ describe('first run', () => {
   it('offers to create a connection', async () => {
     await start({ profiles: [], catalog: [] })
     expect(screen.getByText('No connections yet.')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Paste a URL' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /^Connect to a database/ })).toBeTruthy()
   })
 
   it('opens the connection form with Mod+Shift+N', async () => {

@@ -125,11 +125,14 @@ profiles.json   saved connections, never passwords
 passwords.json  saved passwords, encrypted with the key in passwords.key
 passwords.key   the per-install key; both files are readable only by the user
 state.db        history, saved queries, tab buffers, layout, catalog cache
+logs/           quicksilver.<date>.log, one a day, the last seven kept
 ```
 
 Deleting `passwords.key` makes every saved password unreadable; each is then
-asked for again on connect. A file that cannot be read is
-renamed to `<name>.corrupt-<millis>` and reported once in the UI.
+asked for again on connect. A file that cannot be read (including a damaged
+`passwords.key`, which takes `passwords.json` with it) is renamed to
+`<name>.corrupt-<millis>` and reported once in the UI; the app always
+starts.
 
 Results with more than 64 MB of cell text spill their full chunks to an
 unnamed file in the system temporary directory, which the OS deletes when the
@@ -150,7 +153,22 @@ QS_BENCH_NO_SORT=1 /usr/bin/time -l cargo run --release -p qs-service --example 
 - To release: set the version, add a `## [1.2.3]` section to `CHANGELOG.md`,
   commit, then push the tag `v1.2.3`. `release.yml` drafts the release,
   builds macOS (universal), Linux (x64, arm64) and Windows, and publishes when
-  all of them succeed. `v0.*` tags are marked as pre-releases.
+  all of them succeed. Only tags with a suffix (`v0.2.0-beta.1`) are
+  pre-releases, because the in-app updater reads GitHub's latest release,
+  which is never a pre-release.
+- Builds are not code-signed: Quicksilver has no Apple or Microsoft
+  certificate. The release notes (`.github/release-notes-footer.md`) say how
+  to open them the first time.
+- Updates are signed with Quicksilver's own updater key (minisign, via
+  `tauri signer`). The public key is in `tauri.conf.json`; the private key
+  and its password are the `TAURI_SIGNING_PRIVATE_KEY` and
+  `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` repository secrets, and the release
+  fails early without them. `tauri.updater.conf.json` turns on the signed
+  update bundles for release builds only, so local `pnpm tauri build` needs
+  no key. Losing the private key means installed copies can no longer be
+  updated: keep a backup.
+- The Tauri plugins' Rust crates and npm packages must share a minor
+  version too, or `tauri build` refuses to run.
 - The Rust `tauri` crate and the npm `@tauri-apps/api` and `@tauri-apps/cli`
   packages must share a minor version, or `tauri build` refuses to run. Bump
   them together.

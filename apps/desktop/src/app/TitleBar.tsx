@@ -97,6 +97,7 @@ export function TitleBar() {
         type="button"
         onClick={() => openDialog({ kind: 'favourites' })}
         aria-label="Favourites and recent queries"
+        data-tour="saved"
         title={`Favourites and recent queries (${shortcutLabel(keysFor('run-favourite', useApp.getState().overrides))})`}
         className="relative flex items-center gap-1.5 rounded px-1.5 py-0.5 text-muted hover:bg-raised hover:text-fg"
       >

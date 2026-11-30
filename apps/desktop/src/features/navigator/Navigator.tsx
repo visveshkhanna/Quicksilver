@@ -4,9 +4,8 @@ import { EngineBadge } from '../../app/EngineBadge'
 import { Icon, type IconName } from '../../app/icons'
 import { HoldHint, shortcutLabel } from '../../app/Kbd'
 import { DropItem, DropMenu, MenuItem as Item, MenuContent, MenuSeparator as Separator } from '../../app/menu'
-import { Button } from '../../app/ui'
 import * as ipc from '../../ipc/commands'
-import { dbeaverScan, type Profile } from '../../ipc/store'
+import type { Profile } from '../../ipc/store'
 import type { ColumnInfo, DbObject } from '../../ipc/types'
 import { keysFor } from '../../keymap/keymap'
 import { copyText } from '../../lib/clipboard'
@@ -308,7 +307,7 @@ export function Navigator() {
   const reading = useApp((s) => Object.keys(s.indexing).length > 0)
 
   return (
-    <nav className="flex h-full flex-col bg-panel" aria-label="Connections">
+    <nav className="flex h-full flex-col bg-panel" aria-label="Connections" data-tour="navigator">
       <div className="flex items-center gap-2 border-b border-border p-2">
         <input
           id="navigator-filter"
@@ -377,40 +376,18 @@ export function Navigator() {
   )
 }
 
-/** The empty navigator: ways to add the first connection, DBeaver's first when it has some. */
+/** The empty navigator. The welcome page beside it has the ways to start. */
 function FirstRun() {
-  const [fromDbeaver, setFromDbeaver] = useState(0)
-  useEffect(() => {
-    dbeaverScan()
-      .then((scan) =>
-        setFromDbeaver(scan.candidates.filter((c) => c.skipped === null && !c.alreadyImported).length),
-      )
-      .catch(() => {})
-  }, [])
-  const importButton = (
-    <Button
-      kind={fromDbeaver > 0 ? 'primary' : 'plain'}
-      onClick={() => openDialog({ kind: 'importDbeaver' })}
-    >
-      {fromDbeaver > 0
-        ? `Import ${fromDbeaver} connection${fromDbeaver === 1 ? '' : 's'} from DBeaver`
-        : 'Import from DBeaver'}
-    </Button>
-  )
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-3 p-4 text-center text-muted [&_button]:w-full [&_button]:max-w-60">
+    <div className="flex flex-1 flex-col items-center justify-center gap-2 p-4 text-center text-muted">
       <p className="m-0">No connections yet.</p>
-      {fromDbeaver > 0 && importButton}
-      <Button
-        kind={fromDbeaver > 0 ? 'plain' : 'primary'}
+      <button
+        type="button"
         onClick={() => openDialog({ kind: 'connection', profileId: null })}
+        className="rounded px-2 py-0.5 text-accent hover:bg-accent/10"
       >
         New connection
-      </Button>
-      <Button onClick={() => openDialog({ kind: 'connection', profileId: null, pasteUrl: true })}>
-        Paste a URL
-      </Button>
-      {fromDbeaver === 0 && importButton}
+      </button>
     </div>
   )
 }
@@ -652,6 +629,9 @@ function ConnectionNode({ profile, depth }: { profile: Profile; depth: number })
         }}
         aside={
           <>
+            {!engineInfo(profile.engine).available && (
+              <span title="Quicksilver cannot connect to this engine yet">not supported yet </span>
+            )}
             {profile.mode === 'readOnly' && 'read-only '}
             {connected && (
               <span title="Connected" className="text-success">
