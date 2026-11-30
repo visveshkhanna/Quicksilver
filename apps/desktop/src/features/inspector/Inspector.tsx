@@ -2,60 +2,107 @@ import { useEffect } from 'react'
 import { Icon } from '../../app/icons'
 import { shortcutLabel } from '../../app/Kbd'
 import { keysFor } from '../../keymap/keymap'
-import { loadNode, type NodeRef, nodeKey, profileById, togglePanel, useApp } from '../../state/app'
+import { loadNode, type NodeRef, nodeKey, profileById, showSide, togglePanel, useApp } from '../../state/app'
+import { HistoryPanel } from '../history/HistoryPanel'
 
-/** The right panel: the selected row in full, or the selected object's details. */
-export function Inspector() {
-  const selection = useApp((s) => s.selection)
+/** The right panel: the inspector or the history, picked by the tabs at its top. */
+export function SidePanel() {
+  const side = useApp((s) => s.side)
   const keys = useApp((s) => shortcutLabel(keysFor('toggle-inspector', s.overrides)))
+  const historyKeys = useApp((s) => shortcutLabel(keysFor('show-history', s.overrides)))
+  const name = side === 'inspector' ? 'Inspector' : 'History'
   return (
-    <aside className="flex h-full flex-col bg-panel" aria-label="Inspector">
-      <div className="flex items-center border-b border-border py-1.5 pr-1.5 pl-3 text-[11px] font-semibold uppercase tracking-wide text-muted">
-        Inspector
+    <aside className="flex h-full flex-col bg-panel" aria-label={name}>
+      <div className="flex h-8 shrink-0 items-center gap-0.5 border-b border-border pr-1.5 pl-1.5 text-[12px]">
+        <div role="tablist" aria-label="Side panel" className="flex gap-0.5">
+          <SideTab on={side === 'inspector'} onClick={() => showSide('inspector')}>
+            Inspector
+          </SideTab>
+          <SideTab
+            on={side === 'history'}
+            onClick={() => showSide('history')}
+            title={historyKeys ? `History and favourites (${historyKeys})` : 'History and favourites'}
+          >
+            History
+          </SideTab>
+        </div>
         <button
           type="button"
-          aria-label="Hide the inspector"
-          title={keys ? `Hide the inspector (${keys})` : 'Hide the inspector'}
+          aria-label={`Hide the ${side}`}
+          title={keys ? `Hide the panel (${keys})` : 'Hide the panel'}
           onClick={() => togglePanel('inspector')}
-          className="ml-auto rounded p-0.5 hover:bg-raised hover:text-fg"
+          className="ml-auto rounded p-1 text-muted hover:bg-raised hover:text-fg"
         >
           <Icon name="close" className="size-3" />
         </button>
       </div>
-      <div className="min-h-0 flex-1 overflow-auto">
-        {!selection && <p className="p-3 text-muted">Select a row or an object to see it here.</p>}
-        {selection?.kind === 'row' && (
-          <dl className="m-0 p-3">
-            {selection.columns.map((c, i) => {
-              const value = selection.row[i] ?? null
-              return (
-                // biome-ignore lint/suspicious/noArrayIndexKey: columns can share names
-                <div key={i} className="mb-2.5">
-                  <dt className="flex gap-1.5 text-[11px] text-muted">
-                    <span className="font-semibold text-fg">{c.name}</span>
-                    {c.dbType}
-                  </dt>
-                  <dd
-                    className={`m-0 font-mono text-[12px] whitespace-pre-wrap select-text ${
-                      c.typeTag === 'json' || c.typeTag === 'bytes' ? 'break-all' : '[overflow-wrap:anywhere]'
-                    }`}
-                  >
-                    {value === null ? (
-                      <span className="text-muted italic">NULL</span>
-                    ) : value === '' ? (
-                      <span className="text-muted italic">empty string</span>
-                    ) : (
-                      pretty(value, c.typeTag)
-                    )}
-                  </dd>
-                </div>
-              )
-            })}
-          </dl>
-        )}
-        {selection?.kind === 'node' && <NodeDetails node={selection.node} />}
-      </div>
+      {side === 'inspector' ? <Inspector /> : <HistoryPanel />}
     </aside>
+  )
+}
+
+function SideTab({
+  on,
+  onClick,
+  title,
+  children,
+}: {
+  on: boolean
+  onClick: () => void
+  title?: string
+  children: string
+}) {
+  return (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={on}
+      title={title}
+      onClick={onClick}
+      className={`rounded px-2 py-0.5 ${on ? 'bg-raised font-semibold text-fg' : 'text-muted hover:text-fg'}`}
+    >
+      {children}
+    </button>
+  )
+}
+
+/** The selected row in full, or the selected object's details. */
+function Inspector() {
+  const selection = useApp((s) => s.selection)
+  return (
+    <div className="min-h-0 flex-1 overflow-auto">
+      {!selection && <p className="p-3 text-muted">Select a row or an object to see it here.</p>}
+      {selection?.kind === 'row' && (
+        <dl className="m-0 p-3">
+          {selection.columns.map((c, i) => {
+            const value = selection.row[i] ?? null
+            return (
+              // biome-ignore lint/suspicious/noArrayIndexKey: columns can share names
+              <div key={i} className="mb-2.5">
+                <dt className="flex gap-1.5 text-[11px] text-muted">
+                  <span className="font-semibold text-fg">{c.name}</span>
+                  {c.dbType}
+                </dt>
+                <dd
+                  className={`m-0 font-mono text-[12px] whitespace-pre-wrap select-text ${
+                    c.typeTag === 'json' || c.typeTag === 'bytes' ? 'break-all' : '[overflow-wrap:anywhere]'
+                  }`}
+                >
+                  {value === null ? (
+                    <span className="text-muted italic">NULL</span>
+                  ) : value === '' ? (
+                    <span className="text-muted italic">empty string</span>
+                  ) : (
+                    pretty(value, c.typeTag)
+                  )}
+                </dd>
+              </div>
+            )
+          })}
+        </dl>
+      )}
+      {selection?.kind === 'node' && <NodeDetails node={selection.node} />}
+    </div>
   )
 }
 

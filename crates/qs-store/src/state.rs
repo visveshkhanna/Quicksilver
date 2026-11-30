@@ -15,7 +15,7 @@ use crate::files::move_aside;
 use crate::{Notice, Recovered};
 
 /// The schema version this build writes (`PRAGMA user_version`).
-pub const STATE_VERSION: i64 = 1;
+pub const STATE_VERSION: i64 = 2;
 
 /// How many history entries are kept; older ones are dropped.
 pub const HISTORY_LIMIT: i64 = 10_000;
@@ -71,6 +71,15 @@ CREATE TABLE catalog (
 ) WITHOUT ROWID;
 ";
 
+/// Saved queries become favourites: where they run, their place in the
+/// list, and how often and when they were last run.
+const SCHEMA_V2: &str = "
+ALTER TABLE saved_queries ADD COLUMN database TEXT;
+ALTER TABLE saved_queries ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE saved_queries ADD COLUMN run_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE saved_queries ADD COLUMN last_run_ms INTEGER;
+";
+
 /// One script that was run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export)]
@@ -92,6 +101,10 @@ pub struct HistoryEntry {
     pub rows: Option<i64>,
     /// The error that stopped it, if one did.
     pub error: Option<String>,
+    /// How many runs this entry stands for: with [`HistoryQuery::grouped`],
+    /// identical runs (same script, connection and database) are one entry,
+    /// the newest; otherwise 1.
+    pub runs: i64,
 }
 
 /// A run to add to history.
@@ -135,6 +148,15 @@ pub struct HistoryQuery {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub limit: Option<u32>,
+    /// Only runs that failed.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub failed_only: Option<bool>,
+    /// Identical runs as one entry, the newest, with their count in
+    /// [`HistoryEntry::runs`]. `before_id` then pages by that newest id.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub grouped: Option<bool>,
 }
 
 /// A query saved by name.
@@ -146,14 +168,44 @@ pub struct SavedQuery {
     pub id: String,
     /// Its name.
     pub name: String,
-    /// The profile it belongs to; `None` for one usable anywhere.
+    /// The profile it runs on; `None` for one that runs wherever the tab is.
     pub profile_id: Option<String>,
+    /// The database it runs in, with `profile_id`; `None` for the
+    /// connection's own.
+    pub database: Option<String>,
     /// The SQL.
     pub sql: String,
+    /// Its place in the list; smaller is higher.
+    pub position: i64,
+    /// How many times it was run from the list.
+    pub run_count: i64,
+    /// When it was last run from the list, in Unix milliseconds.
+    pub last_run_ms: Option<i64>,
     /// When it was created, in Unix milliseconds.
     pub created_ms: i64,
     /// When it last changed, in Unix milliseconds.
     pub updated_ms: i64,
+}
+
+/// What to save as a query: a new one without `id`, a change with one.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct QueryFields {
+    /// The query to change; `None` creates one, first in the list.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub id: Option<String>,
+    /// See [`SavedQuery::name`].
+    pub name: String,
+    /// See [`SavedQuery::profile_id`].
+    #[serde(default)]
+    pub profile_id: Option<String>,
+    /// See [`SavedQuery::database`].
+    #[serde(default)]
+    pub database: Option<String>,
+    /// See [`SavedQuery::sql`].
+    pub sql: String,
 }
 
 /// An editor tab's contents, kept so tabs reopen as they were left.
@@ -305,6 +357,13 @@ impl State {
                 ))
                 .map_err(Failure::from_sql)?;
         }
+        if version < 2 {
+            self.conn
+                .execute_batch(&format!(
+                    "BEGIN; {SCHEMA_V2} PRAGMA user_version = 2; COMMIT;"
+                ))
+                .map_err(Failure::from_sql)?;
+        }
         Ok(())
     }
 
@@ -339,21 +398,40 @@ impl State {
     pub fn history(&self, query: &HistoryQuery) -> Result<Vec<HistoryEntry>> {
         let limit = query.limit.unwrap_or(100).clamp(1, 1000);
         let pattern = query.text.as_deref().map(like_pattern);
-        let mut statement = self
-            .conn
-            .prepare_cached(
-                "SELECT id, profile_id, database, sql, started_ms, elapsed_ms, rows, error
-                 FROM history
-                 WHERE (?1 IS NULL OR profile_id = ?1)
-                   AND (?2 IS NULL OR sql LIKE ?2 ESCAPE '\\')
-                   AND (?3 IS NULL OR id < ?3)
-                 ORDER BY id DESC
-                 LIMIT ?4",
+        const FILTER: &str = "(?1 IS NULL OR profile_id = ?1)
+               AND (?2 IS NULL OR sql LIKE ?2 ESCAPE '\\')
+               AND (?3 = 0 OR error IS NOT NULL)";
+        let sql = if query.grouped == Some(true) {
+            format!(
+                "SELECT h.id, h.profile_id, h.database, h.sql, h.started_ms, h.elapsed_ms,
+                        h.rows, h.error, g.runs
+                 FROM history h
+                 JOIN (SELECT max(id) AS id, count(*) AS runs FROM history
+                       WHERE {FILTER}
+                       GROUP BY profile_id, database, sql
+                       HAVING ?4 IS NULL OR max(id) < ?4) g ON g.id = h.id
+                 ORDER BY h.id DESC
+                 LIMIT ?5"
             )
-            .map_err(sql_error)?;
+        } else {
+            format!(
+                "SELECT id, profile_id, database, sql, started_ms, elapsed_ms, rows, error, 1
+                 FROM history
+                 WHERE {FILTER} AND (?4 IS NULL OR id < ?4)
+                 ORDER BY id DESC
+                 LIMIT ?5"
+            )
+        };
+        let mut statement = self.conn.prepare_cached(&sql).map_err(sql_error)?;
         let rows = statement
             .query_map(
-                params![query.profile_id, pattern, query.before_id, limit],
+                params![
+                    query.profile_id,
+                    pattern,
+                    query.failed_only.unwrap_or(false),
+                    query.before_id,
+                    limit
+                ],
                 |row| {
                     Ok(HistoryEntry {
                         id: row.get(0)?,
@@ -364,6 +442,7 @@ impl State {
                         elapsed_ms: row.get(5)?,
                         rows: row.get(6)?,
                         error: row.get(7)?,
+                        runs: row.get(8)?,
                     })
                 },
             )
@@ -384,30 +463,48 @@ impl State {
 
     // Saved queries -------------------------------------------------------
 
-    /// Saves a query. With an `id` it replaces that query; without one it
-    /// creates a new one. Returns what was saved.
-    pub fn save_query(
-        &self,
-        id: Option<&str>,
-        name: &str,
-        profile_id: Option<&str>,
-        sql: &str,
-        now_ms: i64,
-    ) -> Result<SavedQuery> {
-        if name.trim().is_empty() {
+    const QUERY_COLUMNS: &str = "id, name, profile_id, database, sql, position, run_count, last_run_ms, created_ms, updated_ms";
+
+    /// Saves a query. With an `id` it replaces that query's name, place to
+    /// run and SQL; without one it creates a query at the top of the list.
+    /// Returns what was saved.
+    pub fn save_query(&self, fields: &QueryFields, now_ms: i64) -> Result<SavedQuery> {
+        let name = fields.name.trim();
+        if name.is_empty() {
             return Err(Error::config("a saved query needs a name"));
         }
-        let id = id.map_or_else(|| uuid::Uuid::new_v4().to_string(), str::to_owned);
-        self.conn
-            .execute(
-                "INSERT INTO saved_queries (id, name, profile_id, sql, created_ms, updated_ms)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?5)
-                 ON CONFLICT (id) DO UPDATE SET
-                     name = excluded.name, profile_id = excluded.profile_id,
-                     sql = excluded.sql, updated_ms = excluded.updated_ms",
-                params![id, name, profile_id, sql, now_ms],
-            )
-            .map_err(sql_error)?;
+        let database = fields.profile_id.as_ref().and(fields.database.as_ref());
+        let id = match &fields.id {
+            Some(id) => {
+                let changed = self
+                    .conn
+                    .execute(
+                        "UPDATE saved_queries SET name = ?2, profile_id = ?3, database = ?4,
+                             sql = ?5, updated_ms = ?6
+                         WHERE id = ?1",
+                        params![id, name, fields.profile_id, database, fields.sql, now_ms],
+                    )
+                    .map_err(sql_error)?;
+                if changed == 0 {
+                    return Err(Error::config("that saved query no longer exists"));
+                }
+                id.clone()
+            }
+            None => {
+                let id = uuid::Uuid::new_v4().to_string();
+                self.conn
+                    .execute(
+                        "INSERT INTO saved_queries
+                             (id, name, profile_id, database, sql, position, created_ms, updated_ms)
+                         VALUES (?1, ?2, ?3, ?4, ?5,
+                                 (SELECT coalesce(min(position), 1) - 1 FROM saved_queries),
+                                 ?6, ?6)",
+                        params![id, name, fields.profile_id, database, fields.sql, now_ms],
+                    )
+                    .map_err(sql_error)?;
+                id
+            }
+        };
         self.saved_query(&id)?
             .ok_or_else(|| Error::internal("a saved query vanished while saving"))
     }
@@ -416,8 +513,10 @@ impl State {
     pub fn saved_query(&self, id: &str) -> Result<Option<SavedQuery>> {
         self.conn
             .query_row(
-                "SELECT id, name, profile_id, sql, created_ms, updated_ms
-                 FROM saved_queries WHERE id = ?1",
+                &format!(
+                    "SELECT {} FROM saved_queries WHERE id = ?1",
+                    Self::QUERY_COLUMNS
+                ),
                 [id],
                 saved_query_row,
             )
@@ -425,22 +524,60 @@ impl State {
             .map_err(sql_error)
     }
 
-    /// Saved queries, by name. With a profile, those for it plus those for
-    /// any profile.
+    /// Saved queries in list order. With a profile, those for it plus those
+    /// for any profile.
     pub fn saved_queries(&self, profile_id: Option<&str>) -> Result<Vec<SavedQuery>> {
         let mut statement = self
             .conn
-            .prepare_cached(
-                "SELECT id, name, profile_id, sql, created_ms, updated_ms
-                 FROM saved_queries
+            .prepare_cached(&format!(
+                "SELECT {} FROM saved_queries
                  WHERE ?1 IS NULL OR profile_id IS NULL OR profile_id = ?1
-                 ORDER BY name COLLATE NOCASE, id",
-            )
+                 ORDER BY position, name COLLATE NOCASE, id",
+                Self::QUERY_COLUMNS
+            ))
             .map_err(sql_error)?;
         let rows = statement
             .query_map([profile_id], saved_query_row)
             .map_err(sql_error)?;
         rows.collect::<rusqlite::Result<_>>().map_err(sql_error)
+    }
+
+    /// Puts the saved queries in the order of `ids`. Queries not named keep
+    /// their order, after those named.
+    pub fn reorder_queries(&mut self, ids: &[String]) -> Result<()> {
+        let tx = self.conn.transaction().map_err(sql_error)?;
+        let rest: Vec<String> = {
+            let mut statement = tx
+                .prepare("SELECT id FROM saved_queries ORDER BY position, name COLLATE NOCASE, id")
+                .map_err(sql_error)?;
+            let all = statement
+                .query_map([], |row| row.get::<_, String>(0))
+                .map_err(sql_error)?
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .map_err(sql_error)?;
+            all.into_iter().filter(|id| !ids.contains(id)).collect()
+        };
+        {
+            let mut update = tx
+                .prepare("UPDATE saved_queries SET position = ?2 WHERE id = ?1")
+                .map_err(sql_error)?;
+            for (position, id) in ids.iter().chain(&rest).enumerate() {
+                let position = i64::try_from(position).unwrap_or(i64::MAX);
+                update.execute(params![id, position]).map_err(sql_error)?;
+            }
+        }
+        tx.commit().map_err(sql_error)
+    }
+
+    /// Counts a run of a saved query from the list.
+    pub fn query_ran(&self, id: &str, now_ms: i64) -> Result<()> {
+        self.conn
+            .execute(
+                "UPDATE saved_queries SET run_count = run_count + 1, last_run_ms = ?2 WHERE id = ?1",
+                params![id, now_ms],
+            )
+            .map_err(sql_error)?;
+        Ok(())
     }
 
     /// Deletes a saved query.
@@ -676,9 +813,13 @@ fn saved_query_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SavedQuery> {
         id: row.get(0)?,
         name: row.get(1)?,
         profile_id: row.get(2)?,
-        sql: row.get(3)?,
-        created_ms: row.get(4)?,
-        updated_ms: row.get(5)?,
+        database: row.get(3)?,
+        sql: row.get(4)?,
+        position: row.get(5)?,
+        run_count: row.get(6)?,
+        last_run_ms: row.get(7)?,
+        created_ms: row.get(8)?,
+        updated_ms: row.get(9)?,
     })
 }
 
@@ -818,29 +959,159 @@ mod tests {
         Ok(())
     }
 
+    fn fields(name: &str, profile: Option<&str>, sql: &str) -> QueryFields {
+        QueryFields {
+            id: None,
+            name: name.into(),
+            profile_id: profile.map(str::to_owned),
+            database: profile.map(|_| "app".to_owned()),
+            sql: sql.into(),
+        }
+    }
+
     #[test]
     fn saved_queries_create_update_list_and_delete() -> Result<()> {
-        let state = State::in_memory()?;
-        let a = state.save_query(None, "b report", Some("p1"), "select 1", 10)?;
-        state.save_query(None, "A everywhere", None, "select 2", 11)?;
-        state.save_query(None, "other", Some("p2"), "select 3", 12)?;
-        let a2 = state.save_query(Some(&a.id), "b report", Some("p1"), "select 10", 20)?;
+        let mut state = State::in_memory()?;
+        let a = state.save_query(&fields("b report", Some("p1"), "select 1"), 10)?;
+        state.save_query(&fields("A everywhere", None, "select 2"), 11)?;
+        state.save_query(&fields("other", Some("p2"), "select 3"), 12)?;
+        let a2 = state.save_query(
+            &QueryFields {
+                id: Some(a.id.clone()),
+                sql: "select 10".into(),
+                ..fields(" b report ", Some("p1"), "")
+            },
+            20,
+        )?;
         assert_eq!(
-            (a2.created_ms, a2.updated_ms, a2.sql.as_str()),
-            (10, 20, "select 10")
+            (
+                a2.created_ms,
+                a2.updated_ms,
+                a2.sql.as_str(),
+                a2.name.as_str(),
+                a2.database.as_deref()
+            ),
+            (10, 20, "select 10", "b report", Some("app"))
         );
 
-        let names: Vec<_> = state
-            .saved_queries(Some("p1"))?
-            .into_iter()
-            .map(|q| q.name)
-            .collect();
-        assert_eq!(names, ["A everywhere", "b report"]);
-        assert_eq!(state.saved_queries(None)?.len(), 3);
-        assert!(state.save_query(None, " ", None, "x", 1).is_err());
+        // Newest first, then as reordered.
+        let names = |state: &State, profile| -> Result<Vec<String>> {
+            Ok(state
+                .saved_queries(profile)?
+                .into_iter()
+                .map(|q| q.name)
+                .collect())
+        };
+        assert_eq!(names(&state, Some("p1"))?, ["A everywhere", "b report"]);
+        assert_eq!(names(&state, None)?, ["other", "A everywhere", "b report"]);
+        state.reorder_queries(std::slice::from_ref(&a.id))?;
+        assert_eq!(names(&state, None)?, ["b report", "other", "A everywhere"]);
+
+        // An "any connection" query has no database of its own.
+        let anywhere = state.save_query(
+            &QueryFields {
+                database: Some("app".into()),
+                ..fields("x", None, "select 4")
+            },
+            30,
+        )?;
+        assert_eq!(anywhere.database, None);
+
+        state.query_ran(&a.id, 40)?;
+        state.query_ran(&a.id, 41)?;
+        let ran = state
+            .saved_query(&a.id)?
+            .ok_or_else(|| Error::internal("gone"))?;
+        assert_eq!((ran.run_count, ran.last_run_ms), (2, Some(41)));
+
+        assert!(state.save_query(&fields(" ", None, "x"), 1).is_err());
+        assert!(
+            state
+                .save_query(
+                    &QueryFields {
+                        id: Some("missing".into()),
+                        ..fields("x", None, "x")
+                    },
+                    1
+                )
+                .is_err()
+        );
 
         state.delete_query(&a.id)?;
         assert!(state.saved_query(&a.id)?.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn identical_runs_group_into_one_entry() -> Result<()> {
+        let state = State::in_memory()?;
+        state.add_history(&run("select 1", Some("a"), 1))?;
+        state.add_history(&run("select 2", Some("a"), 2))?;
+        state.add_history(&run("select 1", Some("a"), 3))?;
+        state.add_history(&run("select 1", Some("b"), 4))?;
+        state.add_history(&NewHistoryEntry {
+            error: Some("boom".into()),
+            ..run("select 1", Some("a"), 5)
+        })?;
+        let grouped = state.history(&HistoryQuery {
+            grouped: Some(true),
+            ..HistoryQuery::default()
+        })?;
+        assert_eq!(
+            grouped
+                .iter()
+                .map(|e| (e.started_ms, e.runs))
+                .collect::<Vec<_>>(),
+            [(5, 3), (4, 1), (2, 1)]
+        );
+        // The newest run's outcome stands for the group.
+        assert_eq!(grouped[0].error.as_deref(), Some("boom"));
+
+        let failed = state.history(&HistoryQuery {
+            grouped: Some(true),
+            failed_only: Some(true),
+            ..HistoryQuery::default()
+        })?;
+        assert_eq!(
+            failed.iter().map(|e| e.runs).collect::<Vec<_>>(),
+            [1],
+            "only the failed run counts"
+        );
+
+        let page = state.history(&HistoryQuery {
+            grouped: Some(true),
+            before_id: Some(grouped[1].id),
+            ..HistoryQuery::default()
+        })?;
+        assert_eq!(page.iter().map(|e| e.started_ms).collect::<Vec<_>>(), [2]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_version_1_database_gains_favourites() -> Result<()> {
+        let dir = temp();
+        let path = dir.path().join("state.db");
+        {
+            let conn = Connection::open(&path).map_err(sql_error)?;
+            conn.execute_batch(&format!("{SCHEMA_V1} PRAGMA user_version = 1;"))
+                .map_err(sql_error)?;
+            conn.execute(
+                "INSERT INTO saved_queries VALUES ('q', 'old', 'p', 'select 1', 1, 1)",
+                [],
+            )
+            .map_err(sql_error)?;
+        }
+        let (state, notice) = State::open(&path, 2)?;
+        assert!(notice.is_none());
+        let queries = state.saved_queries(None)?;
+        assert_eq!(
+            (
+                queries[0].name.as_str(),
+                queries[0].run_count,
+                queries[0].database.as_ref()
+            ),
+            ("old", 0, None)
+        );
         Ok(())
     }
 

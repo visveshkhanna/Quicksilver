@@ -86,6 +86,11 @@ textarea {
   outline-offset: 1px;
 }
 
+/* A list whose highlighted row shows focus gets its ring inside, not over its neighbours. */
+[role="listbox"]:focus-visible {
+  outline-offset: -2px;
+}
+
 input[type="checkbox"],
 input[type="radio"] {
   accent-color: var(--color-accent);

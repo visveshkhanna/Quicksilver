@@ -13,6 +13,7 @@ import type { ParsedUrl } from './generated/ParsedUrl'
 import type { PasswordChange } from './generated/PasswordChange'
 import type { Profile } from './generated/Profile'
 import type { ProfileFields } from './generated/ProfileFields'
+import type { QueryFields } from './generated/QueryFields'
 import type { SavedQuery } from './generated/SavedQuery'
 import type { SessionInfo } from './types'
 
@@ -32,6 +33,7 @@ export type { ParsedUrl } from './generated/ParsedUrl'
 export type { PasswordChange } from './generated/PasswordChange'
 export type { Profile } from './generated/Profile'
 export type { ProfileFields } from './generated/ProfileFields'
+export type { QueryFields } from './generated/QueryFields'
 export type { SavedQuery } from './generated/SavedQuery'
 export type { SslMode } from './generated/SslMode'
 
@@ -101,18 +103,14 @@ export const clearHistory = (profileId: string | null = null): Promise<void> =>
 export const savedQueries = (profileId: string | null = null): Promise<SavedQuery[]> =>
   invoke('saved_queries', { profileId })
 
-export const saveQuery = (query: {
-  id?: string | null
-  name: string
-  profileId: string | null
-  sql: string
-}): Promise<SavedQuery> =>
-  invoke('save_query', {
-    id: query.id ?? null,
-    name: query.name,
-    profileId: query.profileId,
-    sql: query.sql,
-  })
+/** Saves a query: a new one (first in the list) without `id`, a change with one. */
+export const saveQuery = (fields: QueryFields): Promise<SavedQuery> => invoke('save_query', { fields })
+
+/** Puts the saved queries in this order. */
+export const reorderQueries = (ids: string[]): Promise<void> => invoke('reorder_queries', { ids })
+
+/** Counts a run of a saved query from the list. */
+export const queryRan = (id: string): Promise<void> => invoke('query_ran', { id })
 
 export const deleteQuery = (id: string): Promise<void> => invoke('delete_query', { id })
 

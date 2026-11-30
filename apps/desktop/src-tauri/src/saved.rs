@@ -8,7 +8,7 @@ use qs_core::{ConnectionConfig, Error};
 use qs_service::{Service, SessionId, SessionInfo, saved};
 use qs_store::{
     Buffer, CatalogEntry, HistoryEntry, HistoryQuery, Notice, PasswordChange, Profile,
-    ProfileFields, SavedQuery, Store, now_ms,
+    ProfileFields, QueryFields, SavedQuery, Store, now_ms,
 };
 use tauri::State;
 
@@ -150,18 +150,22 @@ pub async fn saved_queries(
     store.state().saved_queries(profile_id.as_deref())
 }
 
-/// Saves a query; with `id`, replaces that one.
+/// Saves a query; with `fields.id`, replaces that one.
 #[tauri::command]
-pub async fn save_query(
-    store: State<'_, Arc<Store>>,
-    id: Option<String>,
-    name: String,
-    profile_id: Option<String>,
-    sql: String,
-) -> Result<SavedQuery> {
-    store
-        .state()
-        .save_query(id.as_deref(), &name, profile_id.as_deref(), &sql, now_ms())
+pub async fn save_query(store: State<'_, Arc<Store>>, fields: QueryFields) -> Result<SavedQuery> {
+    store.state().save_query(&fields, now_ms())
+}
+
+/// Puts the saved queries in this order.
+#[tauri::command]
+pub async fn reorder_queries(store: State<'_, Arc<Store>>, ids: Vec<String>) -> Result<()> {
+    store.state().reorder_queries(&ids)
+}
+
+/// Counts a run of a saved query from the list.
+#[tauri::command]
+pub async fn query_ran(store: State<'_, Arc<Store>>, id: String) -> Result<()> {
+    store.state().query_ran(&id, now_ms())
 }
 
 /// Deletes a saved query.

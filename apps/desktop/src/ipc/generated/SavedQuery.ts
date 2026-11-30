@@ -13,13 +13,30 @@ id: string,
  */
 name: string, 
 /**
- * The profile it belongs to; `None` for one usable anywhere.
+ * The profile it runs on; `None` for one that runs wherever the tab is.
  */
 profileId: string | null, 
+/**
+ * The database it runs in, with `profile_id`; `None` for the
+ * connection's own.
+ */
+database: string | null, 
 /**
  * The SQL.
  */
 sql: string, 
+/**
+ * Its place in the list; smaller is higher.
+ */
+position: number, 
+/**
+ * How many times it was run from the list.
+ */
+runCount: number, 
+/**
+ * When it was last run from the list, in Unix milliseconds.
+ */
+lastRunMs: number | null, 
 /**
  * When it was created, in Unix milliseconds.
  */

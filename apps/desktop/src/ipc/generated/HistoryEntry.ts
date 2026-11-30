@@ -35,4 +35,10 @@ rows: number | null,
 /**
  * The error that stopped it, if one did.
  */
-error: string | null, };
+error: string | null, 
+/**
+ * How many runs this entry stands for: with [`HistoryQuery::grouped`],
+ * identical runs (same script, connection and database) are one entry,
+ * the newest; otherwise 1.
+ */
+runs: number, };

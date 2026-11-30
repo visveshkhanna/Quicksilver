@@ -671,11 +671,11 @@ async fn live_postgres_errors_carry_code_and_position() {
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs the development Postgres (dev/compose.yaml)"]
-async fn live_postgres_wrong_password_is_a_connect_error() {
+async fn live_postgres_wrong_password_is_an_auth_error() {
     let mut config = ConnectionConfig::from_url(&postgres_url()).expect("valid URL");
     config.password = Some("definitely-wrong".into());
     match Connection::connect(&config).await {
-        Err(Error::Connect { message }) => assert!(message.contains("password"), "{message}"),
+        Err(Error::Auth { message }) => assert!(message.contains("password"), "{message}"),
         Err(other) => panic!("{other:?}"),
         Ok(_) => panic!("connected with a wrong password"),
     }

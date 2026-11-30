@@ -20,9 +20,9 @@ import {
   say,
   select,
   setCell,
+  showSide,
   sortResult,
   toggleDeleteRows,
-  togglePanel,
   useApp,
 } from '../../state/app'
 import { remember, remembered } from './memory'
@@ -464,7 +464,7 @@ export function Grid({ tabId, result, insertTable }: Props) {
 
   /** Shows the cursor's row, opening the inspector if it is hidden. */
   const showInInspector = () => {
-    if (!useApp.getState().panels.inspector) togglePanel('inspector')
+    showSide('inspector')
     inspect()
   }
   const inspect = (sel = selection) => {

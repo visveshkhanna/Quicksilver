@@ -3,10 +3,10 @@ import { ConnectionForm } from '../features/connections/ConnectionForm'
 import { ImportDbeaver } from '../features/connections/ImportDbeaver'
 import { PasswordPrompt } from '../features/connections/PasswordPrompt'
 import { Confirm, ConfirmRun, InsertRow, Prompt, ReviewChanges } from '../features/editing/EditDialogs'
-import { Inspector } from '../features/inspector/Inspector'
+import { SidePanel } from '../features/inspector/Inspector'
 import { Navigator } from '../features/navigator/Navigator'
 import { Shortcuts } from '../features/settings/Shortcuts'
-import { CommandPalette, DatabaseSwitcher, GoToObject } from '../features/switcher/Switchers'
+import { CommandPalette, DatabaseSwitcher, FavouritePicker, GoToObject } from '../features/switcher/Switchers'
 import { Workspace } from '../features/workspace/Workspace'
 import { useApp } from '../state/app'
 import { panelStorage } from '../state/layoutStorage'
@@ -50,7 +50,7 @@ export function App() {
           <>
             <Separator className={SEPARATOR} />
             <Panel id="inspector" defaultSize="280px" minSize="200px" maxSize="40%">
-              <Inspector />
+              <SidePanel />
             </Panel>
           </>
         )}
@@ -59,6 +59,7 @@ export function App() {
       {dialog?.kind === 'switcher' && <DatabaseSwitcher />}
       {dialog?.kind === 'goto' && <GoToObject />}
       {dialog?.kind === 'palette' && <CommandPalette />}
+      {dialog?.kind === 'favourites' && <FavouritePicker />}
       {dialog?.kind === 'shortcuts' && <Shortcuts />}
       {dialog?.kind === 'connection' && (
         <ConnectionForm profileId={dialog.profileId} pasteUrl={dialog.pasteUrl} project={dialog.project} />

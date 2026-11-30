@@ -5,9 +5,10 @@ import { create } from 'zustand'
 import { applyTheme, type ThemeChoice } from '../app/theme'
 import { editorHooks, forgetEditor, selectionIn } from '../features/editor/registry'
 import { forgetGrids } from '../features/grid/memory'
+import { forgetHistoryView } from '../features/history/view'
 import { moved, normalPath, parentOf, within } from '../features/navigator/projects'
 import * as ipc from '../ipc/commands'
-import type { CatalogEntry, Notice, Profile, ProfileFields } from '../ipc/store'
+import type { CatalogEntry, Notice, Profile, ProfileFields, SavedQuery } from '../ipc/store'
 import * as saved from '../ipc/store'
 import type {
   Column,
@@ -146,6 +147,7 @@ export type Dialog =
       run: (value: string) => void
     }
   | { kind: 'importDbeaver' }
+  | { kind: 'favourites' }
 
 export type PasswordRequest = {
   profile: Profile
@@ -179,6 +181,8 @@ export type Selection =
   | { kind: 'row'; columns: Column[]; row: (string | null)[]; position?: number }
   | { kind: 'node'; node: NodeRef }
 
+export type SidePanel = 'inspector' | 'history'
+
 export type State = {
   ready: boolean
   profiles: Profile[]
@@ -198,6 +202,12 @@ export type State = {
   message: { text: string; error: boolean } | null
   selection: Selection | null
   panels: { navigator: boolean; inspector: boolean }
+  /** What the right panel shows. */
+  side: SidePanel
+  /** Saved queries, in list order. */
+  favourites: SavedQuery[]
+  /** Counts runs that ended, so the history list knows to read again. */
+  historyVersion: number
   /** Light, dark, or the OS's. */
   theme: ThemeChoice
   tree: Record<string, Loaded>
@@ -229,6 +239,9 @@ const initial: State = {
   message: null,
   selection: null,
   panels: { navigator: true, inspector: true },
+  side: 'inspector',
+  favourites: [],
+  historyVersion: 0,
   theme: 'system',
   tree: {},
   expanded: {},
@@ -254,6 +267,7 @@ export function resetApp() {
   indexed.clear()
   reindex.clear()
   forgetGrids()
+  forgetHistoryView()
 }
 
 // --- Boot -------------------------------------------------------------------
@@ -272,6 +286,8 @@ export async function boot() {
     folders,
     collapsedFolders,
     theme,
+    side,
+    favourites,
   ] = await Promise.all([
     ipc.backendInfo().catch(() => null),
     saved.listProfiles(),
@@ -284,6 +300,8 @@ export async function boot() {
     saved.getLayout<string[]>('projectFolders'),
     saved.getLayout<string[]>('collapsedFolders'),
     saved.getLayout<ThemeChoice>('theme'),
+    saved.getLayout<SidePanel>('sidePanel'),
+    saved.savedQueries().catch(() => []),
   ])
   // What the backend says about each engine, before anything reads it.
   if (info) setEngines(info.engines)
@@ -309,6 +327,8 @@ export async function boot() {
     folders: folders ?? [],
     collapsedFolders: collapsedFolders ?? [],
     theme: theme ?? 'system',
+    side: side === 'history' ? 'history' : 'inspector',
+    favourites,
   })
   applyTheme(theme ?? 'system')
 }
@@ -530,7 +550,7 @@ export function ensureSession(profileId: string, database: string | null): Promi
 
 /** Whether a failed connect was the server refusing the password. */
 function refusedPassword(err: unknown): boolean {
-  return isQsError(err) && err.kind === 'connect' && /password|authentication failed/i.test(err.message)
+  return isQsError(err) && err.kind === 'auth'
 }
 
 async function connect(profileId: string, database: string | null): Promise<SessionInfo> {
@@ -1291,6 +1311,7 @@ async function runScript(
             }))
             void refreshCounts(tab.id)
             void loadEditTargets(tab.id)
+            historyChanged()
             break
           case 'failed':
             if (event.error.kind === 'closed') forgetSession(session.id)
@@ -1311,6 +1332,7 @@ async function runScript(
             })
             void refreshCounts(tab.id)
             void loadEditTargets(tab.id)
+            historyChanged()
             break
         }
       },
@@ -1796,6 +1818,35 @@ export function setTheme(theme: ThemeChoice) {
   set({ theme })
   applyTheme(theme)
   void saved.setLayout('theme', theme).catch(() => {})
+}
+
+/** Shows the right panel, on `side`. */
+export function showSide(side: SidePanel) {
+  if (!get().panels.inspector) togglePanel('inspector')
+  if (get().side !== side) {
+    set({ side })
+    void saved.setLayout('sidePanel', side).catch(() => {})
+  }
+}
+
+/** Tells the history list that a run was added. */
+export function historyChanged() {
+  set((s) => ({ historyVersion: s.historyVersion + 1 }))
+}
+
+/**
+ * Opens a tab on `target` with `sql`; with `run`, runs all of it there.
+ * `target` undefined means the front tab's connection and database.
+ */
+export async function openQuery(
+  target: Target | null | undefined,
+  sql: string,
+  run: boolean,
+  title?: string,
+) {
+  const tab = newTab(target, sql)
+  if (title) renameTab(tab.id, title)
+  if (run && tab.profileId) await runScript(tab.id, sql, 0, ROW_CAP)
 }
 
 export function togglePanel(panel: keyof State['panels']) {

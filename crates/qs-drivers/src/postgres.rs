@@ -764,6 +764,9 @@ fn query_err(err: tokio_postgres::Error) -> Error {
 
 fn connect_err(err: tokio_postgres::Error) -> Error {
     match err.as_db_error() {
+        // 28P01 is a wrong password; 28000 (no pg_hba.conf entry, a role
+        // that may not log in) is not something another password fixes.
+        Some(db) if db.code() == &SqlState::INVALID_PASSWORD => Error::auth(db.message()),
         Some(db) => Error::connect(db.message()),
         None => Error::connect(with_sources(&err)),
     }

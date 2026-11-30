@@ -246,7 +246,8 @@ function ErrorBox({ run }: { run: RunState }) {
       : ''
   const prefix =
     run.errorIndex !== null && run.statements.length > 0 ? `Statement ${run.errorIndex + 1}: ` : ''
-  const retry = error.kind === 'closed' || error.kind === 'connect' || error.kind === 'tls'
+  const retry =
+    error.kind === 'closed' || error.kind === 'connect' || error.kind === 'auth' || error.kind === 'tls'
   return (
     <div
       role="alert"

@@ -8,6 +8,18 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- History and favourites, in a History tab beside the inspector
+  (`Mod+Shift+H`):
+  - Every run, newest first by day, with identical runs shown once with a
+    count. Search, this connection or all, and failed only.
+  - `Enter` opens a query in a new tab on its connection and database,
+    `Mod+Enter` runs it there, `F` stars it and `Mod+C` copies it.
+  - Favourites sit on top. They are named in place when starred, run on
+    their own connection and database or on any, can be dragged or moved
+    with `Alt+arrows`, and show how often and when they were last run.
+  - `Mod+Shift+L` runs a favourite from a picker. The palette can add the
+    editor's query to the favourites and clear the history, which asks first
+    and keeps the favourites.
 - Appearance: match the system, light or dark, from the title bar or the
   command palette, remembered between runs. The window frame follows.
 - PostgreSQL and SQLite drivers: streamed results with a row cap that never
@@ -157,6 +169,10 @@ All notable changes are recorded here. The format follows
 
 ### Fixed
 
+- A refused password is recognised by the server's error code (SQLSTATE
+  28P01) instead of its wording, so it is asked for again whatever the
+  server's language. A rejection another password cannot fix (no
+  `pg_hba.conf` entry) is reported instead of asking.
 - Indexing for `Mod+P` reads the connected database over its own
   short-lived connection too, so it never waits behind a running query or
   delays one.

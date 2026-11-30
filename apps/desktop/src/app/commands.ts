@@ -2,7 +2,7 @@
 // shortcut and its palette entry are the same command, so they always agree.
 
 import { useEffect } from 'react'
-import { editorFor } from '../features/editor/registry'
+import { editorFor, selectionIn } from '../features/editor/registry'
 import { formatIn } from '../features/editor/SqlEditor'
 import { bindingFor, currentPlatform, tabJump } from '../keymap/keymap'
 import {
@@ -24,9 +24,11 @@ import {
   type State,
   say,
   setTheme,
+  showSide,
   togglePanel,
   useApp,
 } from '../state/app'
+import { askClearHistory, favouriteActiveTab } from '../state/favourites'
 
 export type Command = {
   id: string
@@ -173,6 +175,38 @@ export const COMMANDS: readonly Command[] = [
     run: () => setTheme(theme),
   })),
   {
+    id: 'show-history',
+    title: 'History and favourites',
+    enabled: always,
+    run: () => {
+      showSide('history')
+      setTimeout(() => document.getElementById('history-search')?.focus(), 0)
+    },
+  },
+  {
+    id: 'run-favourite',
+    title: 'Run a favourite query',
+    enabled: always,
+    run: () => openDialog({ kind: 'favourites' }),
+  },
+  {
+    id: 'add-favourite',
+    title: 'Add the query to favourites',
+    enabled: (s) => Boolean(activeTab(s)?.sql.trim()),
+    run: () => {
+      const tab = activeTab()
+      if (!tab) return
+      const range = selectionIn(tab.id)
+      void favouriteActiveTab(range ? tab.sql.slice(range.from, range.to) : null)
+    },
+  },
+  {
+    id: 'clear-history',
+    title: 'Clear history…',
+    enabled: always,
+    run: () => askClearHistory(null),
+  },
+  {
     id: 'keyboard-shortcuts',
     title: 'Keyboard shortcuts',
     enabled: always,
@@ -226,10 +260,17 @@ export function useShortcuts() {
       }
       const found = bindingFor(event, state.overrides, platform)
       if (!found) return
-      const switcher = ['switch-database', 'go-to-object', 'command-palette']
+      // A list can keep a command's keys for itself (Mod+Enter runs the
+      // highlighted history entry, not the editor's statement).
+      const local = (event.target as Element | null)?.closest?.('[data-local-commands]')
+      if (local?.getAttribute('data-local-commands')?.split(' ').includes(found.id)) return
+      const switcher = ['switch-database', 'go-to-object', 'command-palette', 'run-favourite']
       if (
         state.dialog &&
-        !(switcher.includes(found.id) && ['switcher', 'goto', 'palette'].includes(state.dialog.kind))
+        !(
+          switcher.includes(found.id) &&
+          ['switcher', 'goto', 'palette', 'favourites'].includes(state.dialog.kind)
+        )
       ) {
         return
       }

@@ -6,6 +6,7 @@ import { COMMANDS } from '../../app/commands'
 import { Icon, type IconName } from '../../app/icons'
 import { KeyCaps } from '../../app/Kbd'
 import { ColorDot } from '../../app/ui'
+import type { SavedQuery } from '../../ipc/store'
 import { hasBinding, keysFor } from '../../keymap/keymap'
 import { type Target, targetKey } from '../../lib/target'
 import {
@@ -23,6 +24,7 @@ import {
   select,
   useApp,
 } from '../../state/app'
+import { openFavourite } from '../../state/favourites'
 import { type PickItem, QuickPick } from './QuickPick'
 
 /** Every connection + database the app knows of, most recent first. */
@@ -236,6 +238,51 @@ export function CommandPalette() {
         closeDialog()
         COMMANDS.find((c) => c.id === item.id)?.run()
       }}
+    />
+  )
+}
+
+/** Every favourite that can run: the front tab's own and those for any connection first. */
+export function FavouritePicker() {
+  const state = useApp()
+  const front = activeTab(state)
+  // A favourite whose connection was deleted has nowhere to run.
+  const usable = state.favourites.filter((f) => f.profileId === null || profileById(f.profileId))
+  // The front tab's own first, then the rest in list order.
+  const mine = (f: SavedQuery) =>
+    f.profileId === null || (f.profileId === front?.profileId && f.database === front?.database) ? 0 : 1
+  const ordered = [...usable].sort((a, b) => mine(a) - mine(b))
+  const items: PickItem[] = ordered.map((f) => {
+    const profile = profileById(f.profileId)
+    return {
+      id: f.id,
+      lead: <ColorDot color={profile?.color} />,
+      label: f.name,
+      detail: profile ? `${profile.name}${f.database ? ` / ${f.database}` : ''}` : 'any connection',
+      aside: f.runCount > 0 ? <span className="text-[11px] text-muted">{f.runCount}×</span> : undefined,
+    }
+  })
+  return (
+    <QuickPick
+      title="Run favourite"
+      placeholder="Favourite query…"
+      items={items}
+      empty={
+        state.favourites.length === 0
+          ? 'No favourites yet. Star a query in the History panel, or use “Add the query to favourites”.'
+          : 'Nothing matches.'
+      }
+      onClose={closeDialog}
+      onPick={(item, alternative) => {
+        closeDialog()
+        const query = state.favourites.find((f) => f.id === item.id)
+        if (query) void openFavourite(query, !alternative)
+      }}
+      footer={
+        <>
+          <KeyCaps keys="Enter" /> run in a new tab · <KeyCaps keys="Mod+Enter" /> open without running
+        </>
+      }
     />
   )
 }

@@ -91,6 +91,8 @@ pub fn run() {
             saved::clear_history,
             saved::saved_queries,
             saved::save_query,
+            saved::reorder_queries,
+            saved::query_ran,
             saved::delete_query,
             saved::buffers,
             saved::save_buffer,

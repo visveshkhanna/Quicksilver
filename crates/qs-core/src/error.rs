@@ -26,6 +26,13 @@ pub enum Error {
         /// The driver's description.
         message: String,
     },
+    /// The server refused the user name or password. The UI asks for the
+    /// password again, saying why.
+    #[error("{message}")]
+    Auth {
+        /// The server's message.
+        message: String,
+    },
     /// The connection needs a password and none is saved. The UI asks for
     /// one and connects again with it.
     #[error("{message}")]
@@ -98,6 +105,13 @@ impl Error {
     /// A [`Error::Connect`] with this message.
     pub fn connect(message: impl Into<String>) -> Self {
         Error::Connect {
+            message: message.into(),
+        }
+    }
+
+    /// A [`Error::Auth`] with this message.
+    pub fn auth(message: impl Into<String>) -> Self {
+        Error::Auth {
             message: message.into(),
         }
     }

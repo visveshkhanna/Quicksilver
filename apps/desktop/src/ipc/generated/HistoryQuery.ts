@@ -19,4 +19,13 @@ beforeId?: number | null,
 /**
  * At most this many (default 100, at most 1000).
  */
-limit?: number | null, };
+limit?: number | null, 
+/**
+ * Only runs that failed.
+ */
+failedOnly?: boolean | null, 
+/**
+ * Identical runs as one entry, the newest, with their count in
+ * [`HistoryEntry::runs`]. `before_id` then pages by that newest id.
+ */
+grouped?: boolean | null, };

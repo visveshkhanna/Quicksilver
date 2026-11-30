@@ -27,8 +27,8 @@ pub use dirs::{Channel, DataDir};
 pub use profiles::{Auth, Color, Mode, Profile, ProfileBook, ProfileFields};
 pub use secrets::{EncryptedFile, MemorySecrets, Secrets};
 pub use state::{
-    Buffer, CatalogEntry, CatalogObject, HistoryEntry, HistoryQuery, NewHistoryEntry, SavedQuery,
-    State,
+    Buffer, CatalogEntry, CatalogObject, HistoryEntry, HistoryQuery, NewHistoryEntry, QueryFields,
+    SavedQuery, State,
 };
 
 /// Something the user should hear about from opening the store.
@@ -383,9 +383,15 @@ mod tests {
         store
             .state()
             .replace_databases(&profile.id, &["app".into()], 1)?;
-        store
-            .state()
-            .save_query(None, "q", Some(&profile.id), "select 1", 1)?;
+        store.state().save_query(
+            &QueryFields {
+                name: "q".into(),
+                profile_id: Some(profile.id.clone()),
+                sql: "select 1".into(),
+                ..QueryFields::default()
+            },
+            1,
+        )?;
         store.delete_profile(&profile.id)?;
         assert!(store.state().catalog(None)?.is_empty());
         assert!(store.state().saved_queries(None)?.is_empty());

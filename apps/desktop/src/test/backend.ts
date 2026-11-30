@@ -9,8 +9,12 @@ import type {
   DbeaverCandidate,
   DbeaverImport,
   DbeaverScan,
+  HistoryEntry,
+  HistoryQuery,
   Profile,
   ProfileFields,
+  QueryFields,
+  SavedQuery,
 } from '../ipc/store'
 import type { Column, RunEvent } from '../ipc/types'
 
@@ -101,6 +105,29 @@ export function objectEntry(
   return { profileId, database, schema, name, kind, refreshedMs: 1 } satisfies CatalogEntry
 }
 
+/** History as the store lists it: filtered, newest first, identical runs grouped on request. */
+function fakeHistory(history: HistoryEntry[], q: HistoryQuery): HistoryEntry[] {
+  const text = q.text?.toLowerCase() ?? null
+  const matching = history.filter(
+    (h) =>
+      (!q.profileId || h.profileId === q.profileId) &&
+      (text === null || h.sql.toLowerCase().includes(text)) &&
+      (!q.failedOnly || h.error !== null),
+  )
+  let list = [...matching].reverse()
+  if (q.grouped) {
+    const groups = new Map<string, HistoryEntry>()
+    for (const h of list) {
+      const key = `${h.profileId}\u0000${h.database}\u0000${h.sql}`
+      const seen = groups.get(key)
+      if (seen) seen.runs += 1
+      else groups.set(key, { ...h, runs: 1 })
+    }
+    list = [...groups.values()]
+  }
+  return list.filter((h) => q.beforeId == null || h.id < q.beforeId).slice(0, q.limit ?? 100)
+}
+
 export function fakeBackend({
   profiles = [] as Profile[],
   catalog = [] as CatalogEntry[],
@@ -110,6 +137,8 @@ export function fakeBackend({
   const buffers = new Map<string, unknown>()
   const layout = new Map<string, unknown>()
   const saved = new Map<string, string>()
+  const history: HistoryEntry[] = []
+  let queries: SavedQuery[] = []
   let nextSession = 1
   /** Sessions the "server" has closed: every use fails with `closed`. */
   const dead = new Set<number>()
@@ -140,6 +169,53 @@ export function fakeBackend({
         return [...buffers.values()]
       case 'store_notices':
         return []
+      case 'history':
+        return fakeHistory(history, (args.query ?? {}) as HistoryQuery)
+      case 'clear_history': {
+        const id = args.profileId as string | null
+        const keep = history.filter((h) => id !== null && h.profileId !== id)
+        history.splice(0, history.length, ...keep)
+        return null
+      }
+      case 'saved_queries':
+        return [...queries]
+      case 'save_query': {
+        const f = args.fields as QueryFields
+        const database = f.profileId ? f.database : null
+        const old = queries.find((q) => q.id === f.id)
+        if (old) {
+          const next = { ...old, name: f.name.trim(), profileId: f.profileId, database, sql: f.sql }
+          queries = queries.map((q) => (q.id === old.id ? next : q))
+          return next
+        }
+        const made: SavedQuery = {
+          id: `q${nextId++}`,
+          name: f.name.trim(),
+          profileId: f.profileId,
+          database,
+          sql: f.sql,
+          position: 0,
+          runCount: 0,
+          lastRunMs: null,
+          createdMs: 1,
+          updatedMs: 1,
+        }
+        queries = [made, ...queries]
+        return made
+      }
+      case 'reorder_queries': {
+        const ids = args.ids as string[]
+        queries = ids.flatMap((id) => queries.filter((q) => q.id === id))
+        return null
+      }
+      case 'query_ran':
+        queries = queries.map((q) =>
+          q.id === args.id ? { ...q, runCount: q.runCount + 1, lastRunMs: 2 } : q,
+        )
+        return null
+      case 'delete_query':
+        queries = queries.filter((q) => q.id !== args.id)
+        return null
       case 'get_layout':
         return layout.get(args.key as string) ?? null
       case 'set_layout':
@@ -163,7 +239,7 @@ export function fakeBackend({
           throw { kind: 'connect', message: 'could not connect to server: Connection refused' }
         }
         if (args.password === 'wrong') {
-          throw { kind: 'connect', message: 'password authentication failed for user "quicksilver"' }
+          throw { kind: 'auth', message: 'password authentication failed for user "quicksilver"' }
         }
         return {
           id: nextSession++,
@@ -254,6 +330,19 @@ export function fakeBackend({
         const cap = args.rowCap as number | null
         const runId = nextId++
         if (dead.has(args.session as number)) throw { kind: 'closed' }
+        if (!/\b(create|drop|alter)\b/i.test(script) || args.confirmed) {
+          history.push({
+            id: history.length + 1,
+            profileId: (args.profileId as string | null) ?? null,
+            database: (args.database as string | null) ?? null,
+            sql: script,
+            startedMs: Date.now(),
+            elapsedMs: 2,
+            rows: 1,
+            error: /error/i.test(script) ? 'column "error" does not exist' : null,
+            runs: 1,
+          })
+        }
         // A read-write connection asks before a schema change.
         if (/\b(create|drop|alter)\b/i.test(script) && !args.confirmed) {
           throw {

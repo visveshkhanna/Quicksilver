@@ -15,6 +15,10 @@ message: string, } | { "kind": "connect",
 /**
  * The driver's description.
  */
+message: string, } | { "kind": "auth", 
+/**
+ * The server's message.
+ */
 message: string, } | { "kind": "passwordNeeded", 
 /**
  * Which connection, in words.

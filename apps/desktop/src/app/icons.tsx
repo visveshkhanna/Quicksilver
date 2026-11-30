@@ -18,6 +18,14 @@ export type IconName =
   | 'close'
   | 'group'
   | 'theme'
+  | 'star'
+  | 'starFilled'
+  | 'play'
+  | 'open'
+  | 'grip'
+  | 'more'
+
+const STAR = 'M8 1.8l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6l-3.8 2 .7-4.3-3.1-3 4.3-.6z'
 
 const PATHS: Record<IconName, ReactNode> = {
   database: (
@@ -80,6 +88,27 @@ const PATHS: Record<IconName, ReactNode> = {
       <rect x="2" y="6.5" width="12" height="3" rx="1" />
       <rect x="2" y="10.5" width="12" height="3" rx="1" />
     </>
+  ),
+  star: <path d={STAR} />,
+  starFilled: <path d={STAR} fill="currentColor" />,
+  play: <path d="M5 3.5v9l7-4.5z" fill="currentColor" />,
+  open: <path d="M9.5 2.5h4v4M13.5 2.5L8 8M12 9.5v4h-9.5v-9.5h4" />,
+  grip: (
+    <g fill="currentColor" stroke="none">
+      <circle cx="6" cy="4" r="1" />
+      <circle cx="10" cy="4" r="1" />
+      <circle cx="6" cy="8" r="1" />
+      <circle cx="10" cy="8" r="1" />
+      <circle cx="6" cy="12" r="1" />
+      <circle cx="10" cy="12" r="1" />
+    </g>
+  ),
+  more: (
+    <g fill="currentColor" stroke="none">
+      <circle cx="3.5" cy="8" r="1.1" />
+      <circle cx="8" cy="8" r="1.1" />
+      <circle cx="12.5" cy="8" r="1.1" />
+    </g>
   ),
 }
 
