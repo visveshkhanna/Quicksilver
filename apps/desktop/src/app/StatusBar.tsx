@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { type AppInfo, appInfo } from '../ipc/commands'
+import { currentPlatform } from '../keymap/keymap'
 import { formatMs } from '../lib/target'
-import { activeTab, clearMessage, dismissNotice, useApp } from '../state/app'
+import { activeTab, clearMessage, dismissNotice, openDialog, useApp } from '../state/app'
 
 /** Rows, timing, target and mode for the front tab; messages; the version. */
 export function StatusBar() {
@@ -64,7 +65,15 @@ export function StatusBar() {
             : `${notice.file} is from a newer Quicksilver; changes are not saved to it.`}
         </button>
       )}
-      <span className="ml-auto">{backend}</span>
+      <button
+        type="button"
+        onClick={() => openDialog({ kind: 'shortcuts' })}
+        className="ml-auto rounded px-1 hover:bg-raised hover:text-fg"
+        title="Every shortcut, and changing them"
+      >
+        Hold {currentPlatform() === 'mac' ? '⌘' : 'Ctrl'} for shortcuts
+      </button>
+      <span>{backend}</span>
     </footer>
   )
 }

@@ -18,3 +18,18 @@ export async function copyText(text: string | Promise<string>): Promise<void> {
   }
   await clipboard.writeText(await text)
 }
+
+/**
+ * The clipboard's text. In the app this goes through Tauri, because WebKit
+ * asks with a "Paste" bubble every time a page reads the clipboard itself.
+ */
+export async function readText(): Promise<string> {
+  const { isTauri } = await import('@tauri-apps/api/core')
+  if (isTauri()) {
+    const { readText: read } = await import('@tauri-apps/plugin-clipboard-manager')
+    return (await read()) ?? ''
+  }
+  const clipboard = globalThis.navigator?.clipboard
+  if (!clipboard) throw new Error('the clipboard is not available')
+  return clipboard.readText()
+}

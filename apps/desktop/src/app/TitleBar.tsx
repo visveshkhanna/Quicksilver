@@ -2,7 +2,7 @@ import { keysFor } from '../keymap/keymap'
 import { COLORS } from '../lib/target'
 import { activeTab, openDialog, setTheme, togglePanel, useApp } from '../state/app'
 import { Icon } from './icons'
-import { Kbd, shortcutLabel } from './Kbd'
+import { HoldHint, Kbd, shortcutLabel } from './Kbd'
 import { DropItem, DropMenu } from './menu'
 import type { ThemeChoice } from './theme'
 import { ColorDot } from './ui'
@@ -20,9 +20,10 @@ function PanelToggle({ panel, side }: { panel: 'navigator' | 'inspector'; side: 
       aria-pressed={shown}
       title={keys ? `${label} (${keys})` : label}
       onClick={() => togglePanel(panel)}
-      className={`rounded p-1 hover:bg-raised ${shown ? 'text-fg' : 'text-muted'}`}
+      className={`relative rounded p-1 hover:bg-raised ${shown ? 'text-fg' : 'text-muted'}`}
     >
       <Icon name={side === 'Left' ? 'sidebarLeft' : 'sidebarRight'} className="size-4" />
+      <HoldHint id={`toggle-${panel}`} place={side === 'Right' ? 'below-end' : 'below'} />
     </button>
   )
 }
@@ -68,7 +69,7 @@ export function TitleBar() {
   const profile = useApp((s) => s.profiles.find((p) => p.id === tab?.profileId))
   return (
     <header
-      className="flex h-9 shrink-0 items-center gap-3 border-b border-border bg-panel px-3"
+      className="@container flex h-9 shrink-0 items-center gap-3 border-b border-border bg-panel px-3"
       style={profile?.color ? { boxShadow: `inset 3px 0 0 ${COLORS[profile.color]}` } : undefined}
     >
       <PanelToggle panel="navigator" side="Left" />
@@ -91,6 +92,17 @@ export function TitleBar() {
         className="ml-auto flex items-center gap-2 rounded px-1.5 py-0.5 text-muted hover:bg-raised"
       >
         Switch database <Kbd id="switch-database" />
+      </button>
+      <button
+        type="button"
+        onClick={() => openDialog({ kind: 'favourites' })}
+        aria-label="Favourites and recent queries"
+        title={`Favourites and recent queries (${shortcutLabel(keysFor('run-favourite', useApp.getState().overrides))})`}
+        className="relative flex items-center gap-1.5 rounded px-1.5 py-0.5 text-muted hover:bg-raised hover:text-fg"
+      >
+        <Icon name="star" />
+        <span className="@max-[760px]:hidden">Saved</span>
+        <HoldHint id="run-favourite" />
       </button>
       <ThemeMenu />
       <PanelToggle panel="inspector" side="Right" />

@@ -1,15 +1,17 @@
 import * as Menu from '@radix-ui/react-context-menu'
 import { type DragEvent, type HTMLAttributes, type ReactNode, useEffect, useState } from 'react'
+import { EngineBadge } from '../../app/EngineBadge'
 import { Icon, type IconName } from '../../app/icons'
-import { shortcutLabel } from '../../app/Kbd'
+import { HoldHint, shortcutLabel } from '../../app/Kbd'
 import { DropItem, DropMenu, MenuItem as Item, MenuContent, MenuSeparator as Separator } from '../../app/menu'
-import { Button, ColorDot } from '../../app/ui'
+import { Button } from '../../app/ui'
 import * as ipc from '../../ipc/commands'
 import { dbeaverScan, type Profile } from '../../ipc/store'
 import type { ColumnInfo, DbObject } from '../../ipc/types'
 import { keysFor } from '../../keymap/keymap'
 import { copyText } from '../../lib/clipboard'
 import { engineInfo } from '../../lib/engines'
+import { COLORS } from '../../lib/target'
 import {
   askDisconnect,
   createFolder,
@@ -329,9 +331,10 @@ export function Navigator() {
               type="button"
               title="Add a connection or folder"
               aria-label="Add"
-              className="rounded px-1.5 text-[16px] leading-none text-muted hover:bg-raised hover:text-fg"
+              className="relative rounded px-1.5 text-[16px] leading-none text-muted hover:bg-raised hover:text-fg"
             >
               +
+              <HoldHint id="new-connection" />
             </button>
           }
         >
@@ -521,6 +524,7 @@ function Row({
   depth,
   label,
   lead,
+  detail,
   aside,
   expandable,
   menu,
@@ -531,6 +535,8 @@ function Row({
   depth: number
   label: ReactNode
   lead?: ReactNode
+  /** Shown dimmed after the label, giving way first when the row is narrow. */
+  detail?: ReactNode
   aside?: ReactNode
   expandable: boolean
   menu: ReactNode
@@ -576,7 +582,8 @@ function Row({
         {expandable ? (loading ? '…' : open ? '▾' : '▸') : ''}
       </span>
       {lead}
-      <span className="truncate">{label}</span>
+      <span className={detail ? 'max-w-[70%] shrink-0 truncate' : 'truncate'}>{label}</span>
+      {detail && <span className="min-w-0 truncate text-[11px] text-muted">{detail}</span>}
       {aside && <span className="ml-auto shrink-0 pl-2 text-[11px] text-muted">{aside}</span>}
     </div>
   )
@@ -627,7 +634,14 @@ function ConnectionNode({ profile, depth }: { profile: Profile; depth: number })
         node={node}
         depth={depth}
         expandable
-        lead={<ColorDot color={profile.color} />}
+        lead={<EngineBadge engine={profile.engine} color={profile.color ? COLORS[profile.color] : null} />}
+        detail={
+          profile.path
+            ? profile.path.split(/[/\\]/).pop()
+            : profile.host
+              ? `${profile.host}${profile.port ? `:${profile.port}` : ''}`
+              : null
+        }
         label={profile.name}
         extra={{
           draggable: true,

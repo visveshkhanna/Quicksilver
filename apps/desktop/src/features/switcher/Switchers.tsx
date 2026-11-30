@@ -1,15 +1,17 @@
 // The three palettes: switch database (Mod+K), go to object (Mod+P) and the
 // command palette (Mod+Shift+P).
 
-import { useCallback, useEffect, useMemo } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { COMMANDS } from '../../app/commands'
+import { EngineBadge } from '../../app/EngineBadge'
 import { Icon, type IconName } from '../../app/icons'
 import { KeyCaps } from '../../app/Kbd'
 import { ColorDot } from '../../app/ui'
-import type { SavedQuery } from '../../ipc/store'
+import type { HistoryEntry, SavedQuery } from '../../ipc/store'
+import * as saved from '../../ipc/store'
 import { hasBinding, keysFor } from '../../keymap/keymap'
 import { compareRanked, type Rank, rankObject } from '../../lib/rank'
-import { type Target, targetKey } from '../../lib/target'
+import { COLORS, type Target, targetKey } from '../../lib/target'
 import {
   activeTab,
   closeDialog,
@@ -25,7 +27,7 @@ import {
   select,
   useApp,
 } from '../../state/app'
-import { openFavourite } from '../../state/favourites'
+import { openFavourite, openHistoryEntry } from '../../state/favourites'
 import { type PickItem, QuickPick } from './QuickPick'
 
 /** Every connection + database the app knows of, most recent first. */
@@ -68,7 +70,11 @@ export function DatabaseSwitcher() {
     return {
       id: targetKey(t.profileId, t.database),
       label: t.label,
-      lead: <ColorDot color={profile?.color} />,
+      lead: profile ? (
+        <EngineBadge engine={profile.engine} color={profile.color ? COLORS[profile.color] : null} />
+      ) : (
+        <ColorDot color={null} />
+      ),
       aside: current ? <span className="text-[11px] text-muted">current</span> : undefined,
     }
   })
@@ -268,41 +274,105 @@ export function CommandPalette() {
   )
 }
 
-/** Every favourite that can run: the front tab's own and those for any connection first. */
+/**
+ * Saved queries to run: favourites first (the front tab's own and those for
+ * any connection leading), then recent queries from the history. Searches
+ * names and SQL; shows the highlighted one's SQL.
+ */
 export function FavouritePicker() {
   const state = useApp()
   const front = activeTab(state)
+  const [recent, setRecent] = useState<HistoryEntry[]>([])
+  useEffect(() => {
+    saved.history({ grouped: true, limit: 200 }).then(setRecent, () => setRecent([]))
+  }, [])
   // A favourite whose connection was deleted has nowhere to run.
   const usable = state.favourites.filter((f) => f.profileId === null || profileById(f.profileId))
-  // The front tab's own first, then the rest in list order.
   const mine = (f: SavedQuery) =>
     f.profileId === null || (f.profileId === front?.profileId && f.database === front?.database) ? 0 : 1
   const ordered = [...usable].sort((a, b) => mine(a) - mine(b))
-  const items: PickItem[] = ordered.map((f) => {
-    const profile = profileById(f.profileId)
-    return {
-      id: f.id,
-      lead: <ColorDot color={profile?.color} />,
+  const where = (profileId: string | null, database: string | null) => {
+    const profile = profileById(profileId)
+    return profile ? `${profile.name}${database ? ` / ${database}` : ''}` : 'any connection'
+  }
+  const starred = new Set(usable.map((f) => f.sql))
+  const items: PickItem[] = [
+    ...ordered.map((f) => ({
+      id: `f:${f.id}`,
+      group: 'Favourites',
+      lead: <Icon name="starFilled" className="text-warning" />,
       label: f.name,
-      detail: profile ? `${profile.name}${f.database ? ` / ${f.database}` : ''}` : 'any connection',
+      detail: where(f.profileId, f.database),
+      keywords: f.sql,
       aside: f.runCount > 0 ? <span className="text-[11px] text-muted">{f.runCount}×</span> : undefined,
-    }
-  })
+    })),
+    ...recent
+      .filter((h) => !starred.has(h.sql) && (h.profileId === null || profileById(h.profileId)))
+      .map((h) => ({
+        id: `h:${h.id}`,
+        group: 'Recent',
+        lead: <Icon name="query" className={h.error ? 'text-danger' : 'text-muted'} />,
+        label: h.sql.replace(/\s+/g, ' ').trim().slice(0, 90),
+        detail: where(h.profileId, h.database),
+        keywords: h.sql,
+        aside: h.runs > 1 ? <span className="text-[11px] text-muted">×{h.runs}</span> : undefined,
+      })),
+  ]
+  // Every word typed must appear in the name, the place it runs or the SQL;
+  // letters scattered through a long query are not a match.
+  const rankSaved = useCallback((list: PickItem[], query: string) => {
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+    if (words.length === 0)
+      return list.map((item) => ({ item, match: { score: 0, positions: [] as number[] } }))
+    const found: { item: PickItem; match: { score: number; positions: number[] }; order: number }[] = []
+    list.forEach((item, order) => {
+      const label = item.label.toLowerCase()
+      const rest = `${item.detail ?? ''} ${item.keywords ?? ''}`.toLowerCase()
+      let score = 0
+      const positions: number[] = []
+      for (const word of words) {
+        const at = label.indexOf(word)
+        if (at >= 0) {
+          score += at === 0 ? 3 : 2
+          for (let i = 0; i < word.length; i++) positions.push(at + i)
+        } else if (rest.includes(word)) score += 1
+        else return
+      }
+      found.push({ item, match: { score, positions }, order })
+    })
+    found.sort((a, b) => b.match.score - a.match.score || a.order - b.order)
+    return found.map(({ item, match }) => ({ item, match }))
+  }, [])
+  const sqlOf = (item: PickItem) =>
+    item.id.startsWith('f:')
+      ? state.favourites.find((f) => `f:${f.id}` === item.id)?.sql
+      : recent.find((h) => `h:${h.id}` === item.id)?.sql
   return (
     <QuickPick
       title="Run favourite"
-      placeholder="Favourite query…"
+      placeholder="Search favourites and recent queries by name or SQL…"
       items={items}
+      rank={rankSaved}
       empty={
-        state.favourites.length === 0
-          ? 'No favourites yet. Star a query in the History panel, or use “Add the query to favourites”.'
+        items.length === 0
+          ? 'Nothing saved or run yet. Star a query with F in the History panel.'
           : 'Nothing matches.'
       }
       onClose={closeDialog}
+      preview={(item) => (
+        <pre className="m-0 font-mono text-[11px] leading-relaxed whitespace-pre-wrap text-muted select-text">
+          {sqlOf(item)}
+        </pre>
+      )}
       onPick={(item, alternative) => {
         closeDialog()
-        const query = state.favourites.find((f) => f.id === item.id)
-        if (query) void openFavourite(query, !alternative)
+        if (item.id.startsWith('f:')) {
+          const query = state.favourites.find((f) => `f:${f.id}` === item.id)
+          if (query) void openFavourite(query, !alternative)
+        } else {
+          const entry = recent.find((h) => `h:${h.id}` === item.id)
+          if (entry) void openHistoryEntry(entry, !alternative)
+        }
       }}
       footer={
         <>

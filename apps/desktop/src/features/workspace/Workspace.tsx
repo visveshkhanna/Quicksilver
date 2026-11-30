@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Group, Panel, Separator, useDefaultLayout } from 'react-resizable-panels'
 import { COMMANDS } from '../../app/commands'
-import { Icon } from '../../app/icons'
-import { Kbd } from '../../app/Kbd'
-import { Button, ColorDot } from '../../app/ui'
-import { binding } from '../../keymap/keymap'
+import { EngineBadge } from '../../app/EngineBadge'
+import { Icon, type IconName } from '../../app/icons'
+import { HoldHint, Kbd, shortcutLabel } from '../../app/Kbd'
+import { DropItem, DropMenu } from '../../app/menu'
+import { Button } from '../../app/ui'
+import { binding, keysFor } from '../../keymap/keymap'
 import { COLORS } from '../../lib/target'
 import {
   activateTab,
@@ -27,8 +29,17 @@ import { TableDesigner } from '../create/TableDesigner'
 import { SqlEditor } from '../editor/SqlEditor'
 import { schemaSourceFor } from '../editor/schemaSource'
 import { Results } from '../results/Results'
+import { EditorMenu, TabMenu } from './menus'
 
-const HINTS = ['switch-database', 'go-to-object', 'command-palette', 'new-tab', 'new-connection']
+const HINTS = [
+  'switch-database',
+  'go-to-object',
+  'run-favourite',
+  'show-history',
+  'command-palette',
+  'new-tab',
+  'new-connection',
+]
 
 /** The tab strip, the editor and the results of the front tab. */
 export function Workspace() {
@@ -47,24 +58,7 @@ export function Workspace() {
 
   return (
     <main className="flex h-full min-w-0 flex-col bg-bg">
-      <div
-        className="flex h-8 shrink-0 items-stretch overflow-x-auto border-b border-border bg-panel"
-        role="tablist"
-        aria-label="Query tabs"
-      >
-        {tabs.map((tab) => (
-          <TabButton key={tab.id} tab={tab} active={tab.id === activeId} show={where} />
-        ))}
-        <button
-          type="button"
-          onClick={() => newTab()}
-          aria-label="New query tab"
-          title="New query tab"
-          className="px-2.5 text-[15px] text-muted hover:text-fg"
-        >
-          +
-        </button>
-      </div>
+      <TabStrip tabs={tabs} activeId={activeId} where={where} />
       {active ? (
         active.designer ? (
           <TableDesigner key={active.id} tab={active} />
@@ -80,7 +74,95 @@ export function Workspace() {
 
 type Where = 'none' | 'database' | 'full'
 
-function TabButton({ tab, active, show }: { tab: Tab; active: boolean; show: Where }) {
+/**
+ * The tabs, scrolling sideways without a scrollbar over them (the wheel
+ * scrolls them too), and a list of every tab once they no longer fit.
+ */
+function TabStrip({ tabs, activeId, where }: { tabs: Tab[]; activeId: string | null; where: Where }) {
+  const strip = useRef<HTMLDivElement>(null)
+  const [hidden, setHidden] = useState(0)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: counts again when the tabs change
+  useEffect(() => {
+    const element = strip.current
+    if (!element) return
+    const count = () => {
+      const box = element.getBoundingClientRect()
+      let n = 0
+      for (const tab of element.querySelectorAll<HTMLElement>('[role="tab"]')) {
+        const r = tab.getBoundingClientRect()
+        if (r.left < box.left - 1 || r.right > box.right + 1) n++
+      }
+      setHidden(n)
+    }
+    count()
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(count)
+    observer?.observe(element)
+    element.addEventListener('scroll', count, { passive: true })
+    return () => {
+      observer?.disconnect()
+      element.removeEventListener('scroll', count)
+    }
+  }, [tabs])
+  return (
+    <div className="flex h-8 shrink-0 items-stretch border-b border-border bg-panel">
+      <div
+        ref={strip}
+        className="flex min-w-0 items-stretch overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        role="tablist"
+        aria-label="Query tabs"
+        onWheel={(e) => {
+          // A plain wheel scrolls the strip sideways.
+          if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY
+        }}
+      >
+        {tabs.map((tab, i) => (
+          <TabButton key={tab.id} tab={tab} index={i} active={tab.id === activeId} show={where} />
+        ))}
+      </div>
+      <button
+        type="button"
+        onClick={() => newTab()}
+        aria-label="New query tab"
+        title="New query tab"
+        className="relative shrink-0 px-2.5 text-[15px] text-muted hover:bg-raised hover:text-fg"
+      >
+        +
+        <HoldHint id="new-tab" />
+      </button>
+      <span className="flex-1" />
+      {hidden > 0 && (
+        <DropMenu
+          trigger={
+            <button
+              type="button"
+              aria-label={`All tabs, ${hidden} out of sight`}
+              title="All tabs"
+              className="flex shrink-0 items-center gap-0.5 border-l border-border px-2 text-[12px] text-muted hover:bg-raised hover:text-fg"
+            >
+              »<span className="text-[10px]">{hidden}</span>
+            </button>
+          }
+        >
+          {tabs.map((tab) => (
+            <DropItem key={tab.id} onSelect={() => activateTab(tab.id)}>
+              <span className="flex min-w-0 items-center gap-2">
+                <Icon name={kindIcon(tab)} className="text-muted" />
+                <span className={`truncate ${tab.id === activeId ? 'font-semibold' : ''}`}>{tab.title}</span>
+              </span>
+            </DropItem>
+          ))}
+        </DropMenu>
+      )}
+    </div>
+  )
+}
+
+/** The icon for what a tab holds: a table's rows, a design, or a query. */
+function kindIcon(tab: Tab): IconName {
+  return tab.designer ? 'design' : tab.table ? 'table' : 'query'
+}
+
+function TabButton({ tab, index, active, show }: { tab: Tab; index: number; active: boolean; show: Where }) {
   const profile = useApp((s) => s.profiles.find((p) => p.id === tab.profileId))
   const where = profile ? `${profile.name}${tab.database ? `/${tab.database}` : ''}` : 'no database'
   const label = show === 'none' ? null : show === 'database' || !profile ? (tab.database ?? where) : where
@@ -91,80 +173,84 @@ function TabButton({ tab, active, show }: { tab: Tab; active: boolean; show: Whe
   }, [active])
   const unsaved = draftSize(tab.draft)
   return (
-    <div
-      ref={self}
-      role="tab"
-      tabIndex={0}
-      aria-selected={active}
-      title={`${tab.title} · ${where} (double-click to rename)`}
-      onClick={() => activateTab(tab.id)}
-      onKeyDown={(e) => e.key === 'Enter' && activateTab(tab.id)}
-      onAuxClick={(e) => e.button === 1 && closeTab(tab.id)}
-      onDoubleClick={() => setRenaming(true)}
-      className={`group relative flex max-w-64 min-w-28 shrink-0 cursor-default items-center gap-1.5 border-r border-border pr-1.5 pl-3 ${
-        active ? 'bg-bg text-fg shadow-[inset_0_-2px_0_var(--color-accent)]' : 'text-muted hover:bg-raised'
-      }`}
-    >
-      {profile?.color && (
-        <span
-          aria-hidden
-          className="absolute inset-x-0 top-0 h-0.5"
-          style={{ background: COLORS[profile.color] }}
-        />
-      )}
-      {renaming ? (
-        <input
-          // biome-ignore lint/a11y/noAutofocus: renaming starts on a double-click
-          autoFocus
-          aria-label="Tab name"
-          defaultValue={tab.title}
-          onFocus={(e) => e.currentTarget.select()}
-          onClick={(e) => e.stopPropagation()}
-          onKeyDown={(e) => {
-            e.stopPropagation()
-            if (e.key === 'Enter') e.currentTarget.blur()
-            else if (e.key === 'Escape') {
-              e.currentTarget.value = tab.title
-              e.currentTarget.blur()
-            }
-          }}
-          onBlur={(e) => {
-            renameTab(tab.id, e.currentTarget.value)
-            setRenaming(false)
-          }}
-          className="w-32 rounded border border-accent bg-bg px-1 outline-none"
-        />
-      ) : (
-        // The name wins the room; where it runs gives way first.
-        <span className="max-w-[75%] shrink-0 truncate">{tab.title}</span>
-      )}
-      {label && <span className="min-w-0 truncate text-[11px] text-muted">{label}</span>}
-      <span className="flex-1" />
-      {unsaved > 0 && (
-        <span
-          className="text-[11px] text-warning"
-          title={`${unsaved} unsaved row change${unsaved === 1 ? '' : 's'}`}
-        >
-          ●<span className="sr-only"> unsaved changes</span>
-        </span>
-      )}
-      {tab.run?.status === 'running' && (
-        <span className="text-[11px] text-accent" title="Running">
-          ●<span className="sr-only"> running</span>
-        </span>
-      )}
-      <button
-        type="button"
-        aria-label={`Close ${tab.title}`}
-        onClick={(e) => {
-          e.stopPropagation()
-          closeTab(tab.id)
-        }}
-        className="grid size-5 shrink-0 place-items-center rounded text-muted opacity-0 hover:bg-border hover:text-fg group-hover:opacity-100 group-aria-selected:opacity-100"
+    <TabMenu tab={tab} onRename={() => setTimeout(() => setRenaming(true), 0)}>
+      <div
+        ref={self}
+        role="tab"
+        tabIndex={0}
+        aria-selected={active}
+        title={`${tab.title} · ${where} (double-click to rename)`}
+        onClick={() => activateTab(tab.id)}
+        onKeyDown={(e) => e.key === 'Enter' && activateTab(tab.id)}
+        onAuxClick={(e) => e.button === 1 && closeTab(tab.id)}
+        onDoubleClick={() => setRenaming(true)}
+        className={`group relative flex max-w-56 min-w-24 shrink-0 cursor-default items-center gap-1.5 border-r border-border pr-1.5 pl-2.5 ${
+          active ? 'bg-bg text-fg shadow-[inset_0_-2px_0_var(--color-accent)]' : 'text-muted hover:bg-raised'
+        }`}
       >
-        <Icon name="close" className="size-3" />
-      </button>
-    </div>
+        {profile?.color && (
+          <span
+            aria-hidden
+            className="absolute inset-x-0 top-0 h-0.5"
+            style={{ background: COLORS[profile.color] }}
+          />
+        )}
+        <Icon name={kindIcon(tab)} className={`size-3 ${active ? 'text-accent' : 'text-muted'}`} />
+        {renaming ? (
+          <input
+            // biome-ignore lint/a11y/noAutofocus: renaming starts on a double-click
+            autoFocus
+            aria-label="Tab name"
+            defaultValue={tab.title}
+            onFocus={(e) => e.currentTarget.select()}
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {
+              e.stopPropagation()
+              if (e.key === 'Enter') e.currentTarget.blur()
+              else if (e.key === 'Escape') {
+                e.currentTarget.value = tab.title
+                e.currentTarget.blur()
+              }
+            }}
+            onBlur={(e) => {
+              renameTab(tab.id, e.currentTarget.value)
+              setRenaming(false)
+            }}
+            className="w-32 rounded border border-accent bg-bg px-1 outline-none"
+          />
+        ) : (
+          // The name wins the room; where it runs gives way first.
+          <span className="max-w-[75%] shrink-0 truncate">{tab.title}</span>
+        )}
+        {label && <span className="min-w-0 truncate text-[11px] text-muted">{label}</span>}
+        <span className="flex-1" />
+        {unsaved > 0 && (
+          <span
+            className="text-[11px] text-warning"
+            title={`${unsaved} unsaved row change${unsaved === 1 ? '' : 's'}`}
+          >
+            ●<span className="sr-only"> unsaved changes</span>
+          </span>
+        )}
+        {tab.run?.status === 'running' && (
+          <span className="text-[11px] text-accent" title="Running">
+            ●<span className="sr-only"> running</span>
+          </span>
+        )}
+        <button
+          type="button"
+          aria-label={`Close ${tab.title}`}
+          onClick={(e) => {
+            e.stopPropagation()
+            closeTab(tab.id)
+          }}
+          className="grid size-5 shrink-0 place-items-center rounded text-muted opacity-0 hover:bg-border hover:text-fg group-hover:opacity-100 group-aria-selected:opacity-100"
+        >
+          <Icon name="close" className="size-3" />
+        </button>
+        {index < 9 && <HoldHint keys={`Mod+${index + 1}`} place="inside" />}
+      </div>
+    </TabMenu>
   )
 }
 
@@ -209,20 +295,20 @@ function TabBody({ tab }: { tab: Tab }) {
         <button
           type="button"
           onClick={() => openDialog({ kind: 'switcher' })}
-          className="flex min-w-[7rem] items-center gap-1.5 rounded border border-border px-2 py-0.5 hover:bg-raised"
+          className="relative flex min-w-[7rem] items-center gap-1.5 rounded border border-border px-2 py-0.5 hover:bg-raised"
           title={
             profile
-              ? `${profile.name} / ${tab.database ?? 'default database'} (switch database)`
-              : 'Switch database'
+              ? `${profile.name} / ${tab.database ?? 'default database'}: switch database (${shortcutLabel(keysFor('switch-database', useApp.getState().overrides))})`
+              : `Switch database (${shortcutLabel(keysFor('switch-database', useApp.getState().overrides))})`
           }
         >
-          {profile?.color && <ColorDot color={profile.color} />}
+          {profile && (
+            <EngineBadge engine={profile.engine} color={profile.color ? COLORS[profile.color] : null} />
+          )}
           <span className="min-w-0 truncate">
             {profile ? `${profile.name} / ${tab.database ?? 'default database'}` : 'Choose a database…'}
           </span>
-          <span className="shrink-0 @max-[760px]:hidden">
-            <Kbd id="switch-database" />
-          </span>
+          <HoldHint id="switch-database" />
         </button>
         {profile?.mode === 'readOnly' && (
           <span className="shrink-0 rounded bg-raised px-1.5 py-0.5 text-[11px] font-semibold whitespace-nowrap text-muted @max-[480px]:hidden">
@@ -238,17 +324,19 @@ function TabBody({ tab }: { tab: Tab }) {
                 onClick={() => void explainActive()}
                 disabled={!profile}
                 title="Explain without running"
-                className="@max-[640px]:hidden"
+                className="relative @max-[640px]:hidden"
               >
                 Explain
+                <HoldHint id="explain-statement" />
               </Button>
               <Button
                 onClick={() => void runActive('all')}
                 disabled={!profile}
                 title="Run everything"
-                className="@max-[540px]:hidden"
+                className="relative @max-[540px]:hidden"
               >
                 Run all
+                <HoldHint id="run-all" />
               </Button>
               <Button kind="primary" onClick={() => void runActive('statement')} disabled={!profile}>
                 Run <Kbd id="run-statement" />
@@ -265,19 +353,23 @@ function TabBody({ tab }: { tab: Tab }) {
         onLayoutChanged={layout.onLayoutChanged}
       >
         <Panel id="editor" defaultSize={tab.table ? '18%' : '40%'} minSize="60px">
-          <SqlEditor
-            tabId={tab.id}
-            doc={tab.sql}
-            cursor={tab.cursor}
-            engine={engine}
-            errorAt={tab.run?.errorAt ?? null}
-            placeholderText={
-              profile ? 'SELECT …' : 'Choose a database with the switcher, then type SQL here.'
-            }
-            schema={() => schemaSourceFor(target)}
-            onChange={(sql, cursor) => setTabText(tab.id, sql, cursor)}
-            onCursor={(cursor) => setTabCursor(tab.id, cursor)}
-          />
+          <EditorMenu tabId={tab.id}>
+            <div className="h-full">
+              <SqlEditor
+                tabId={tab.id}
+                doc={tab.sql}
+                cursor={tab.cursor}
+                engine={engine}
+                errorAt={tab.run?.errorAt ?? null}
+                placeholderText={
+                  profile ? 'SELECT …' : 'Choose a database with the switcher, then type SQL here.'
+                }
+                schema={() => schemaSourceFor(target)}
+                onChange={(sql, cursor) => setTabText(tab.id, sql, cursor)}
+                onCursor={(cursor) => setTabCursor(tab.id, cursor)}
+              />
+            </div>
+          </EditorMenu>
         </Panel>
         <Separator className="h-px bg-border transition-colors hover:bg-accent data-[separator=active]:bg-accent" />
         <Panel id="results" minSize="80px">

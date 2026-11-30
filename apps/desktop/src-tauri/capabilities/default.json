@@ -3,5 +3,11 @@
   "identifier": "default",
   "description": "What the main window may do.",
   "windows": ["main"],
-  "permissions": ["core:default", "dialog:allow-open", "dialog:allow-save", "core:window:allow-set-theme"]
+  "permissions": [
+    "core:default",
+    "dialog:allow-open",
+    "dialog:allow-save",
+    "clipboard-manager:allow-read-text",
+    "core:window:allow-set-theme"
+  ]
 }

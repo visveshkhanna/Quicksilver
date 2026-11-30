@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { Group, Panel, Separator, useDefaultLayout } from 'react-resizable-panels'
 import { ConnectionForm } from '../features/connections/ConnectionForm'
 import { ImportDbeaver } from '../features/connections/ImportDbeaver'
@@ -12,6 +13,7 @@ import { Workspace } from '../features/workspace/Workspace'
 import { useApp } from '../state/app'
 import { panelStorage } from '../state/layoutStorage'
 import { useShortcuts } from './commands'
+import { watchHold } from './hold'
 import { StatusBar } from './StatusBar'
 import { TitleBar } from './TitleBar'
 
@@ -20,6 +22,7 @@ const SEPARATOR = 'w-px bg-border transition-colors hover:bg-accent data-[separa
 /** The window: title bar, navigator | workspace | inspector, status bar. */
 export function App() {
   useShortcuts()
+  useEffect(() => watchHold(), [])
   const panels = useApp((s) => s.panels)
   const dialog = useApp((s) => s.dialog)
   const layout = useDefaultLayout({

@@ -24,6 +24,8 @@ export type IconName =
   | 'open'
   | 'grip'
   | 'more'
+  | 'query'
+  | 'design'
 
 const STAR = 'M8 1.8l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6l-3.8 2 .7-4.3-3.1-3 4.3-.6z'
 
@@ -102,6 +104,13 @@ const PATHS: Record<IconName, ReactNode> = {
       <circle cx="6" cy="12" r="1" />
       <circle cx="10" cy="12" r="1" />
     </g>
+  ),
+  query: <path d="M3 4.5h10M3 8h6.5M3 11.5h8.5" />,
+  design: (
+    <>
+      <rect x="2" y="2.5" width="12" height="11" rx="1.5" />
+      <path d="M2 6h12M6 6v7.5" />
+    </>
   ),
   more: (
     <g fill="currentColor" stroke="none">

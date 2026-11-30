@@ -12,6 +12,10 @@ export type PickItem = {
   aside?: ReactNode
   /** Shown before the label (a colour dot). */
   lead?: ReactNode
+  /** Searched as well, but not shown (a saved query's SQL, say). */
+  keywords?: string
+  /** A heading above this item, starting a group. */
+  group?: string
 }
 
 const platform = currentPlatform()
@@ -30,6 +34,7 @@ export function QuickPick({
   empty,
   footer,
   rank,
+  preview,
 }: {
   title: string
   placeholder: string
@@ -40,6 +45,8 @@ export function QuickPick({
   footer?: ReactNode
   /** Orders and highlights the items for a query, instead of the plain fuzzy match. */
   rank?: (items: PickItem[], query: string) => { item: PickItem; match: Match }[]
+  /** Shown below the list for the highlighted item. */
+  preview?: (item: PickItem) => ReactNode
 }) {
   const [query, setQuery] = useState('')
   const [index, setIndex] = useState(0)
@@ -49,7 +56,7 @@ export function QuickPick({
     () =>
       (rank
         ? rank(items, query)
-        : fuzzyFilter(items, query, (i) => (i.detail ? `${i.label} ${i.detail}` : i.label))
+        : fuzzyFilter(items, query, (i) => [i.label, i.detail, i.keywords].filter(Boolean).join(' '))
       ).slice(0, MAX_SHOWN),
     [items, query, rank],
   )
@@ -107,28 +114,43 @@ export function QuickPick({
         {matches.length === 0 && <p className="px-4 py-3 text-muted">{empty}</p>}
         {matches.map(({ item, match }, i) => {
           const labelPositions = match.positions.filter((p) => p < item.label.length)
+          const heading = item.group && item.group !== matches[i - 1]?.item.group ? item.group : null
           return (
-            <div
-              key={item.id}
-              id={`pick-${i}`}
-              role="option"
-              tabIndex={-1}
-              aria-selected={i === index}
-              onMouseMove={() => setIndex(i)}
-              onClick={(e) => pick(i, platform === 'mac' ? e.metaKey : e.ctrlKey)}
-              onKeyDown={() => {}}
-              className={`flex cursor-pointer items-center gap-2 px-4 py-1.5 ${i === index ? 'bg-accent/15' : ''}`}
-            >
-              {item.lead}
-              <span className="truncate">
-                <Highlighted text={item.label} positions={labelPositions} />
-              </span>
-              {item.detail && <span className="truncate text-muted">{item.detail}</span>}
-              {item.aside && <span className="ml-auto shrink-0">{item.aside}</span>}
+            <div key={item.id} className="contents">
+              {heading && (
+                <div
+                  role="presentation"
+                  className="px-4 pt-2.5 pb-1 text-[10px] font-semibold tracking-wide text-muted uppercase"
+                >
+                  {heading}
+                </div>
+              )}
+              <div
+                id={`pick-${i}`}
+                role="option"
+                tabIndex={-1}
+                aria-selected={i === index}
+                onMouseMove={() => setIndex(i)}
+                onClick={(e) => pick(i, platform === 'mac' ? e.metaKey : e.ctrlKey)}
+                onKeyDown={() => {}}
+                className={`flex cursor-pointer items-center gap-2 px-4 py-1.5 ${i === index ? 'bg-accent/15' : ''}`}
+              >
+                {item.lead}
+                <span className="truncate">
+                  <Highlighted text={item.label} positions={labelPositions} />
+                </span>
+                {item.detail && <span className="truncate text-muted">{item.detail}</span>}
+                {item.aside && <span className="ml-auto shrink-0">{item.aside}</span>}
+              </div>
             </div>
           )
         })}
       </div>
+      {preview && matches[index] && (
+        <div className="max-h-40 overflow-auto border-t border-border bg-panel px-4 py-2.5">
+          {preview(matches[index].item)}
+        </div>
+      )}
       {footer && (
         <div className="flex items-center gap-1 border-t border-border px-4 py-2 text-[11px] text-muted">
           {footer}

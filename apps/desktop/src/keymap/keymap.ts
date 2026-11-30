@@ -34,7 +34,7 @@ export const BINDINGS: readonly Binding[] = [
   { id: 'toggle-inspector', keys: 'Mod+Shift+I', title: 'Show or hide the inspector' },
   { id: 'keyboard-shortcuts', keys: 'Mod+,', title: 'Keyboard shortcuts' },
   { id: 'show-history', keys: 'Mod+Shift+H', title: 'History and favourites' },
-  { id: 'run-favourite', keys: 'Mod+Shift+L', title: 'Run a favourite query' },
+  { id: 'run-favourite', keys: 'Mod+Shift+L', title: 'Search favourites and recent queries to run' },
   { id: 'explain-statement', keys: 'Mod+E', title: 'Explain the statement under the cursor' },
   { id: 'format-sql', keys: 'Mod+Shift+F', title: 'Format the selection, or everything' },
   { id: 'toggle-focus', keys: 'Mod+J', title: 'Switch focus between the editor and the results' },

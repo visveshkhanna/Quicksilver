@@ -82,6 +82,8 @@ ${generated.replace('the source it names', 'apps/desktop/src/keymap/keymap.ts')}
 
 <KeysNote />
 
+In the app, hold ${keys('Mod')} for a moment to see the shortcut of every button on screen; the status bar says so too.
+
 Open **Keyboard shortcuts** with ${keys('Mod+,')} to rebind any of these. A change is refused when another command already uses the keys, or when something always takes them (the editor's own keys, tab jumps).
 
 ## Everywhere

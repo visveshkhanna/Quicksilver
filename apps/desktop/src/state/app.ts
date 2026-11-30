@@ -982,6 +982,60 @@ export function closeTab(id = get().activeTabId) {
   if (id) unlessDraft(id, 'close the tab', () => closeNow(id))
 }
 
+/** Which tabs "Close others / to the left / to the right / all" closes, from tab `id`. */
+export function tabsBeside(id: string, which: 'others' | 'left' | 'right' | 'all'): string[] {
+  const ids = get().tabs.map((t) => t.id)
+  const at = ids.indexOf(id)
+  if (at < 0) return which === 'all' ? ids : []
+  if (which === 'others') return ids.filter((t) => t !== id)
+  if (which === 'left') return ids.slice(0, at)
+  if (which === 'right') return ids.slice(at + 1)
+  return ids
+}
+
+/**
+ * Closes several tabs at once, asking once when any of them holds unsaved
+ * row changes. A tab that stays open and was not the front one becomes it.
+ */
+export function closeTabs(ids: string[], keep: string | null = null) {
+  const closing = get().tabs.filter((t) => ids.includes(t.id))
+  if (closing.length === 0) return
+  const run = () => {
+    if (keep && get().tabs.some((t) => t.id === keep)) activateTab(keep)
+    for (const tab of closing) closeNow(tab.id)
+  }
+  const unsaved = closing.filter((t) => draftSize(t.draft) > 0)
+  if (unsaved.length === 0) {
+    run()
+    return
+  }
+  const changes = unsaved.reduce((n, t) => n + draftSize(t.draft), 0)
+  openDialog({
+    kind: 'confirm',
+    title: 'Discard unsaved changes?',
+    message: `${unsaved.length === 1 ? 'One of these tabs has' : `${unsaved.length} of these tabs have`} ${changes} unsaved change${changes === 1 ? '' : 's'} to rows. Closing ${closing.length === 1 ? 'it' : 'them'} discards the changes.`,
+    confirmLabel: `Close ${closing.length} tab${closing.length === 1 ? '' : 's'}`,
+    run,
+  })
+}
+
+/** Opens a copy of tab `id` beside it: same connection, database and text. */
+export function duplicateTab(id: string) {
+  const tab = get().tabs.find((t) => t.id === id)
+  if (!tab) return
+  const copy = newTab(tab.profileId ? { profileId: tab.profileId, database: tab.database } : null, tab.sql)
+  renameTab(copy.id, `${tab.title} copy`)
+  // Beside the original, not at the end.
+  set((s) => {
+    const rest = s.tabs.filter((t) => t.id !== copy.id)
+    const at = rest.findIndex((t) => t.id === id)
+    const moved = s.tabs.find((t) => t.id === copy.id)
+    if (!moved) return {}
+    rest.splice(at + 1, 0, moved)
+    return { tabs: rest }
+  })
+}
+
 function closeNow(id: string) {
   const tabs = get().tabs
   const index = tabs.findIndex((t) => t.id === id)

@@ -200,7 +200,7 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     id: 'run-favourite',
-    title: 'Run a favourite query',
+    title: 'Search favourites and recent queries to run',
     enabled: always,
     run: () => openDialog({ kind: 'favourites' }),
   },

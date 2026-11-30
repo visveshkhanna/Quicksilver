@@ -3,9 +3,10 @@
 // the keyboard: arrows move, Enter opens in a new tab, Mod+Enter runs, F
 // stars, Mod+C copies.
 
+import * as ContextMenu from '@radix-ui/react-context-menu'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../../app/icons'
-import { DropItem, DropMenu } from '../../app/menu'
+import { DropItem, DropMenu, MenuContent, MenuItem, MenuSeparator } from '../../app/menu'
 import { ColorDot } from '../../app/ui'
 import type { HistoryEntry, SavedQuery } from '../../ipc/store'
 import * as saved from '../../ipc/store'
@@ -373,6 +374,13 @@ function Empty({ query, failed, scoped }: { query: string; failed: boolean; scop
   )
 }
 
+function copySql(sql: string) {
+  copyText(sql).then(
+    () => say('Copied the query'),
+    (err) => say(`Could not copy: ${errorText(err)}`, true),
+  )
+}
+
 /** One line of SQL, its whitespace collapsed, for a list row. */
 function preview(sql: string): string {
   return sql.replace(/\s+/g, ' ').trim()
@@ -415,59 +423,70 @@ function RunRow({
   onStar: () => void
 }) {
   return (
-    <div
-      id={`history-${rowKey}`}
-      data-key={rowKey}
-      role="option"
-      tabIndex={-1}
-      aria-selected={active}
-      onMouseDown={() => onActive(rowKey)}
-      onDoubleClick={() => onOpen(false)}
-      className={`group relative cursor-default border-l-2 px-3 py-1.5 ${active ? 'border-accent bg-accent/10' : 'border-transparent hover:bg-raised/60'}`}
-      title={entry.sql}
-    >
-      <div className="line-clamp-2 pr-12 font-mono text-[12px] leading-[1.45] [overflow-wrap:anywhere]">
-        {preview(entry.sql)}
-      </div>
-      <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted">
-        {showWhere && (
-          <>
-            <Where profileId={entry.profileId} database={entry.database} />
-            <span aria-hidden>·</span>
-          </>
-        )}
-        <span className="shrink-0">{clock(entry.startedMs)}</span>
-        {entry.error !== null ? (
-          <span className="shrink-0 text-danger" title={entry.error}>
-            failed
-          </span>
-        ) : (
-          <>
-            {entry.elapsedMs !== null && <span className="shrink-0">{formatMs(entry.elapsedMs)}</span>}
-            {entry.rows !== null && (
-              <span className="shrink-0">
-                {entry.rows.toLocaleString()} row{entry.rows === 1 ? '' : 's'}
+    <ContextMenu.Root>
+      <ContextMenu.Trigger asChild>
+        <div
+          id={`history-${rowKey}`}
+          data-key={rowKey}
+          role="option"
+          tabIndex={-1}
+          aria-selected={active}
+          onMouseDown={() => onActive(rowKey)}
+          onDoubleClick={() => onOpen(false)}
+          className={`group relative cursor-default border-l-2 px-3 py-1.5 ${active ? 'border-accent bg-accent/10' : 'border-transparent hover:bg-raised/60'}`}
+          title={entry.sql}
+        >
+          <div className="line-clamp-2 pr-12 font-mono text-[12px] leading-[1.45] [overflow-wrap:anywhere]">
+            {preview(entry.sql)}
+          </div>
+          <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted">
+            {showWhere && (
+              <>
+                <Where profileId={entry.profileId} database={entry.database} />
+                <span aria-hidden>·</span>
+              </>
+            )}
+            <span className="shrink-0">{clock(entry.startedMs)}</span>
+            {entry.error !== null ? (
+              <span className="shrink-0 text-danger" title={entry.error}>
+                failed
+              </span>
+            ) : (
+              <>
+                {entry.elapsedMs !== null && <span className="shrink-0">{formatMs(entry.elapsedMs)}</span>}
+                {entry.rows !== null && (
+                  <span className="shrink-0">
+                    {entry.rows.toLocaleString()} row{entry.rows === 1 ? '' : 's'}
+                  </span>
+                )}
+              </>
+            )}
+            {entry.runs > 1 && (
+              <span
+                className="shrink-0 rounded bg-raised px-1 font-medium text-fg"
+                title={`Run ${entry.runs} times; this is the latest`}
+              >
+                ×{entry.runs}
               </span>
             )}
-          </>
-        )}
-        {entry.runs > 1 && (
-          <span
-            className="shrink-0 rounded bg-raised px-1 font-medium text-fg"
-            title={`Run ${entry.runs} times; this is the latest`}
-          >
-            ×{entry.runs}
-          </span>
-        )}
-      </div>
-      <RowActions
-        active={active}
-        starred={starred}
-        starLabel={starred ? 'Already a favourite' : 'Add to favourites'}
-        onStar={onStar}
-        onRun={() => onOpen(true)}
-      />
-    </div>
+          </div>
+          <RowActions
+            active={active}
+            starred={starred}
+            starLabel={starred ? 'Already a favourite' : 'Add to favourites'}
+            onStar={onStar}
+            onRun={() => onOpen(true)}
+          />
+        </div>
+      </ContextMenu.Trigger>
+      <MenuContent>
+        <MenuItem onSelect={() => onOpen(true)}>Run in a new tab</MenuItem>
+        <MenuItem onSelect={() => onOpen(false)}>Open in a new tab</MenuItem>
+        <MenuSeparator />
+        <MenuItem onSelect={onStar}>{starred ? 'Show the favourite' : 'Add to favourites'}</MenuItem>
+        <MenuItem onSelect={() => copySql(entry.sql)}>Copy SQL</MenuItem>
+      </MenuContent>
+    </ContextMenu.Root>
   )
 }
 
@@ -600,116 +619,137 @@ function FavouriteRow({
   const canPin = here?.profileId && (query.profileId !== here.profileId || query.database !== here.database)
   const hereName = here?.profileId ? whereLabel(here.profileId, here.database) : ''
   return (
-    <div
-      id={`history-${key}`}
-      data-key={key}
-      role="option"
-      tabIndex={-1}
-      aria-selected={active}
-      draggable={!renaming}
-      onDragStart={(e) => {
-        e.dataTransfer.effectAllowed = 'move'
-        e.dataTransfer.setData('text/plain', query.sql)
-        onDragStart()
-      }}
-      onDragOver={(e) => {
-        e.preventDefault()
-        const box = e.currentTarget.getBoundingClientRect()
-        onDragOver(e.clientY > box.top + box.height / 2)
-      }}
-      onDrop={(e) => {
-        e.preventDefault()
-        onDrop()
-      }}
-      onDragEnd={onDragEnd}
-      onMouseDown={() => onActive(key)}
-      onDoubleClick={() => !renaming && void openFavourite(query, false)}
-      className={`group relative cursor-default border-l-2 py-1.5 pr-3 pl-1.5 ${active ? 'border-accent bg-accent/10' : 'border-transparent hover:bg-raised/60'}`}
-      title={query.sql}
-    >
-      {dropLine && (
-        <span
-          aria-hidden
-          className={`absolute inset-x-2 h-0.5 rounded bg-accent ${dropLine === 'above' ? '-top-px' : '-bottom-px'}`}
-        />
-      )}
-      <div className="flex items-start gap-1">
-        <span className="mt-0.5 cursor-grab text-muted opacity-0 group-hover:opacity-60" aria-hidden>
-          <Icon name="grip" className="size-3" />
-        </span>
-        <div className="min-w-0 flex-1 pr-12">
-          {renaming ? <NameInput query={query} /> : <div className="truncate font-medium">{query.name}</div>}
-          <div className="truncate font-mono text-[11px] text-muted">{preview(query.sql)}</div>
-          <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted">
-            {anywhere ? (
-              <span className="shrink-0 rounded border border-border px-1">any connection</span>
-            ) : (
-              showWhere && <Where profileId={query.profileId} database={query.database} />
-            )}
-            {query.runCount > 0 && (
-              <span
-                className="shrink-0"
-                title={query.lastRunMs ? `Last run ${new Date(query.lastRunMs).toLocaleString()}` : undefined}
-              >
-                {query.runCount}× · {query.lastRunMs ? ago(query.lastRunMs) : ''}
-              </span>
-            )}
-          </div>
-        </div>
-      </div>
-      <span
-        className={`absolute top-1 right-1.5 flex gap-0.5 rounded bg-panel/90 ${active ? '' : 'opacity-0 group-hover:opacity-100'}`}
-      >
-        <button
-          type="button"
+    <ContextMenu.Root>
+      <ContextMenu.Trigger asChild>
+        <div
+          id={`history-${key}`}
+          data-key={key}
+          role="option"
           tabIndex={-1}
-          aria-label="Run in a new tab"
-          title={`Run in a new tab (${platform === 'mac' ? '⌘' : 'Ctrl+'}Enter)`}
-          onClick={() => void openFavourite(query, true)}
-          className="rounded p-1 text-muted hover:bg-raised hover:text-fg"
+          aria-selected={active}
+          draggable={!renaming}
+          onDragStart={(e) => {
+            e.dataTransfer.effectAllowed = 'move'
+            e.dataTransfer.setData('text/plain', query.sql)
+            onDragStart()
+          }}
+          onDragOver={(e) => {
+            e.preventDefault()
+            const box = e.currentTarget.getBoundingClientRect()
+            onDragOver(e.clientY > box.top + box.height / 2)
+          }}
+          onDrop={(e) => {
+            e.preventDefault()
+            onDrop()
+          }}
+          onDragEnd={onDragEnd}
+          onMouseDown={() => onActive(key)}
+          onDoubleClick={() => !renaming && void openFavourite(query, false)}
+          className={`group relative cursor-default border-l-2 py-1.5 pr-3 pl-1.5 ${active ? 'border-accent bg-accent/10' : 'border-transparent hover:bg-raised/60'}`}
+          title={query.sql}
         >
-          <Icon name="play" className="size-3" />
-        </button>
-        <DropMenu
-          trigger={
+          {dropLine && (
+            <span
+              aria-hidden
+              className={`absolute inset-x-2 h-0.5 rounded bg-accent ${dropLine === 'above' ? '-top-px' : '-bottom-px'}`}
+            />
+          )}
+          <div className="flex items-start gap-1">
+            <span className="mt-0.5 cursor-grab text-muted opacity-0 group-hover:opacity-60" aria-hidden>
+              <Icon name="grip" className="size-3" />
+            </span>
+            <div className="min-w-0 flex-1 pr-12">
+              {renaming ? (
+                <NameInput query={query} />
+              ) : (
+                <div className="truncate font-medium">{query.name}</div>
+              )}
+              <div className="truncate font-mono text-[11px] text-muted">{preview(query.sql)}</div>
+              <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted">
+                {anywhere ? (
+                  <span className="shrink-0 rounded border border-border px-1">any connection</span>
+                ) : (
+                  showWhere && <Where profileId={query.profileId} database={query.database} />
+                )}
+                {query.runCount > 0 && (
+                  <span
+                    className="shrink-0"
+                    title={
+                      query.lastRunMs ? `Last run ${new Date(query.lastRunMs).toLocaleString()}` : undefined
+                    }
+                  >
+                    {query.runCount}× · {query.lastRunMs ? ago(query.lastRunMs) : ''}
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+          <span
+            className={`absolute top-1 right-1.5 flex gap-0.5 rounded bg-panel/90 ${active ? '' : 'opacity-0 group-hover:opacity-100'}`}
+          >
             <button
               type="button"
               tabIndex={-1}
-              aria-label={`More for ${query.name}`}
+              aria-label="Run in a new tab"
+              title={`Run in a new tab (${platform === 'mac' ? '⌘' : 'Ctrl+'}Enter)`}
+              onClick={() => void openFavourite(query, true)}
               className="rounded p-1 text-muted hover:bg-raised hover:text-fg"
             >
-              <Icon name="more" className="size-3" />
+              <Icon name="play" className="size-3" />
             </button>
-          }
-        >
-          <DropItem onSelect={() => void openFavourite(query, false)}>Open in a new tab</DropItem>
-          <DropItem onSelect={() => startRenaming(query.id)}>Rename</DropItem>
-          {canPin && here?.profileId && (
-            <DropItem
-              onSelect={() =>
-                scopeFavourite(query, { profileId: here.profileId as string, database: here.database })
+            <DropMenu
+              trigger={
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  aria-label={`More for ${query.name}`}
+                  className="rounded p-1 text-muted hover:bg-raised hover:text-fg"
+                >
+                  <Icon name="more" className="size-3" />
+                </button>
               }
             >
-              Run only on {hereName}
-            </DropItem>
-          )}
-          {!anywhere && (
-            <DropItem onSelect={() => scopeFavourite(query, null)}>Run on any connection</DropItem>
-          )}
-          <DropItem
-            onSelect={() =>
-              copyText(query.sql).then(
-                () => say('Copied the query'),
-                (err) => say(`Could not copy: ${errorText(err)}`, true),
-              )
-            }
-          >
-            Copy SQL
-          </DropItem>
-          <DropItem onSelect={() => askRemoveFavourite(query)}>Remove from favourites</DropItem>
-        </DropMenu>
-      </span>
-    </div>
+              <DropItem onSelect={() => void openFavourite(query, false)}>Open in a new tab</DropItem>
+              <DropItem onSelect={() => startRenaming(query.id)}>Rename</DropItem>
+              {canPin && here?.profileId && (
+                <DropItem
+                  onSelect={() =>
+                    scopeFavourite(query, { profileId: here.profileId as string, database: here.database })
+                  }
+                >
+                  Run only on {hereName}
+                </DropItem>
+              )}
+              {!anywhere && (
+                <DropItem onSelect={() => scopeFavourite(query, null)}>Run on any connection</DropItem>
+              )}
+              <DropItem
+                onSelect={() =>
+                  copyText(query.sql).then(
+                    () => say('Copied the query'),
+                    (err) => say(`Could not copy: ${errorText(err)}`, true),
+                  )
+                }
+              >
+                Copy SQL
+              </DropItem>
+              <DropItem onSelect={() => askRemoveFavourite(query)}>Remove from favourites</DropItem>
+            </DropMenu>
+          </span>
+        </div>
+      </ContextMenu.Trigger>
+      <MenuContent>
+        <MenuItem onSelect={() => void openFavourite(query, true)}>Run in a new tab</MenuItem>
+        <MenuItem onSelect={() => void openFavourite(query, false)}>Open in a new tab</MenuItem>
+        <MenuSeparator />
+        <MenuItem onSelect={() => startRenaming(query.id)}>Rename</MenuItem>
+        <MenuItem onSelect={() => copySql(query.sql)}>Copy SQL</MenuItem>
+        <MenuSeparator />
+        <MenuItem danger onSelect={() => askRemoveFavourite(query)}>
+          Remove from favourites
+        </MenuItem>
+      </MenuContent>
+    </ContextMenu.Root>
   )
 }
 

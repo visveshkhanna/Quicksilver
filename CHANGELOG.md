@@ -8,6 +8,25 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- Hold `Mod` for a moment to see the shortcut of every button on screen,
+  tab jumps included; they fade out on release or as soon as a shortcut is
+  used. The status bar says so, and opens the full list. The empty
+  workspace now offers History and saved queries too.
+- Right-click menus everywhere it helps, and nowhere else: the webview's own
+  menu (Reload, Inspect Element) no longer appears.
+  - Tabs: close, close others, close to the left or right, close all
+    (asking once about unsaved row changes), rename, duplicate, add to
+    favourites, copy SQL.
+  - The editor: run, run everything, explain, format, cut, copy, paste,
+    select all, add to favourites.
+  - History and favourites: run or open in a new tab, star, rename, copy,
+    remove.
+- `Mod+Shift+L` searches favourites and recent queries by name or SQL,
+  shows the highlighted query, and runs it in a new tab. A Saved button in
+  the title bar opens it.
+- The navigator, the database switcher and the toolbar show each
+  connection's engine by its logo (from Simple Icons, CC0), and the
+  navigator its host and port (or file), dimmed beside its name.
 - The grid's column menu opens from the keyboard on the cursor's column,
   with `Shift+F10`, the Menu key or a bindable `Alt+ArrowDown`. Hidden
   columns show as a "N hidden" chip whose menu brings each back.
@@ -144,6 +163,12 @@ All notable changes are recorded here. The format follows
 
 ### Changed
 
+- Shortcut hints are a faint tint of the text around them instead of
+  outlined boxes, and the toolbar's connection button no longer repeats the
+  title bar's `Mod+K`.
+- The tab strip scrolls without a scrollbar over the tabs (the wheel scrolls
+  it too), shows what each tab holds with an icon, and lists every tab from
+  a "»" button when they do not all fit.
 - `Mod+P` ranks by how well the query names the object: the exact name,
   then its start, a word in it, anywhere in it, and its letters in order.
   Ties go to the front tab's database, then tables, then shorter names.

@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { Icon } from '../../app/icons'
-import { shortcutLabel } from '../../app/Kbd'
+import { HoldHint, shortcutLabel } from '../../app/Kbd'
 import { keysFor } from '../../keymap/keymap'
 import { loadNode, type NodeRef, nodeKey, profileById, showSide, togglePanel, useApp } from '../../state/app'
 import { HistoryPanel } from '../history/HistoryPanel'
@@ -21,6 +21,7 @@ export function SidePanel() {
           <SideTab
             on={side === 'history'}
             onClick={() => showSide('history')}
+            hint="show-history"
             title={historyKeys ? `History and favourites (${historyKeys})` : 'History and favourites'}
           >
             History
@@ -45,11 +46,13 @@ function SideTab({
   on,
   onClick,
   title,
+  hint,
   children,
 }: {
   on: boolean
   onClick: () => void
   title?: string
+  hint?: string
   children: string
 }) {
   return (
@@ -59,9 +62,10 @@ function SideTab({
       aria-selected={on}
       title={title}
       onClick={onClick}
-      className={`rounded px-2 py-0.5 ${on ? 'bg-raised font-semibold text-fg' : 'text-muted hover:text-fg'}`}
+      className={`relative rounded px-2 py-0.5 ${on ? 'bg-raised font-semibold text-fg' : 'text-muted hover:text-fg'}`}
     >
       {children}
+      {hint && <HoldHint id={hint} />}
     </button>
   )
 }
