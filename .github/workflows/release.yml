@@ -53,7 +53,18 @@ jobs:
           case "$GITHUB_REF_NAME" in *-*) prerelease="--prerelease" ;; esac
           gh release create "$GITHUB_REF_NAME" --draft $prerelease \
             --title "Quicksilver ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag
-          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq ".[] | select(.tag_name == \"$GITHUB_REF_NAME\") | .id")
+          # The new draft can take a moment to be listed: ask for it by tag,
+          # a few times, and stop here rather than build into nothing.
+          id=""
+          for attempt in 1 2 3 4 5 6; do
+            id=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json databaseId --jq .databaseId 2>/dev/null || true)
+            [ -n "$id" ] && break
+            sleep 5
+          done
+          if [ -z "$id" ]; then
+            echo "::error::The draft release for $GITHUB_REF_NAME could not be found."
+            exit 1
+          fi
           echo "id=$id" >> "$GITHUB_OUTPUT"
 
   build:
@@ -125,9 +136,9 @@ jobs:
           releaseId: ${{ needs.draft.outputs.release-id }}
           projectPath: apps/desktop
           tauriScript: pnpm tauri
-          # Signed update bundles and latest.json for the in-app updater.
+          # Signed update bundles, and latest.json for the in-app updater
+          # (uploadUpdaterJson, on by default).
           args: ${{ matrix.args }} --config src-tauri/tauri.updater.conf.json
-          includeUpdaterJson: true
       - name: Attest build provenance
         uses: actions/attest-build-provenance@v4
         with:
@@ -147,6 +158,20 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Every platform's files are there
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          names=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          echo "$names"
+          missing=""
+          for pattern in '\.dmg$' '-setup\.exe$' '\.msi$' 'amd64\.AppImage$' 'aarch64\.AppImage$' '\.deb$' '\.rpm$' '^latest\.json$' '\.sig$'; do
+            echo "$names" | grep -Eq -- "$pattern" || missing="$missing $pattern"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Not publishing: no file matches$missing"
+            exit 1
+          fi
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
