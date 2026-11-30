@@ -8,6 +8,7 @@
 //! [`store::ResultStore`] until the UI closes it; the UI reads it a page at a
 //! time with [`Service::page`].
 
+pub mod create;
 pub mod edit;
 pub mod saved;
 pub mod store;
@@ -26,6 +27,7 @@ use qs_drivers::{Connection, ResultSink, RowView};
 pub use qs_io::rows::Format as CopyFormat;
 use serde::Serialize;
 
+pub use crate::create::CreateObject;
 pub use crate::edit::{CellValue, EditTarget, RowEdit, filter_query};
 use crate::store::ResultStore;
 pub use crate::store::{SortDirection, SpillPolicy};
@@ -714,6 +716,27 @@ impl Service {
         let session = self.session(session)?;
         let _running = session.running.lock().await;
         session.connection.explain(statement).await
+    }
+
+    /// The statements that would create `object` in a session, without
+    /// running them.
+    pub fn plan_create(&self, session: SessionId, object: &CreateObject) -> Result<Vec<String>> {
+        create::plan(self.session(session)?.connection.engine(), object)
+    }
+
+    /// Creates `object` in a session, from statements generated again from
+    /// it. Returns the statements that ran. Refused on read-only sessions.
+    pub async fn create(&self, session: SessionId, object: &CreateObject) -> Result<Vec<String>> {
+        let session = self.session(session)?;
+        if session.read_only {
+            return Err(Error::unsupported(
+                "this connection is read-only, so nothing can be created on it",
+            ));
+        }
+        let statements = create::plan(session.connection.engine(), object)?;
+        let _running = session.running.lock().await;
+        create::apply(&session.connection, object, &statements).await?;
+        Ok(statements)
     }
 
     /// The SQL that creates an object.

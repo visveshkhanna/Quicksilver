@@ -1,13 +1,14 @@
 // The three palettes: switch database (Mod+K), go to object (Mod+P) and the
 // command palette (Mod+Shift+P).
 
-import { useEffect, useMemo } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
 import { COMMANDS } from '../../app/commands'
 import { Icon, type IconName } from '../../app/icons'
 import { KeyCaps } from '../../app/Kbd'
 import { ColorDot } from '../../app/ui'
 import type { SavedQuery } from '../../ipc/store'
 import { hasBinding, keysFor } from '../../keymap/keymap'
+import { compareRanked, type Rank, rankObject } from '../../lib/rank'
 import { type Target, targetKey } from '../../lib/target'
 import {
   activeTab,
@@ -144,6 +145,8 @@ function knownObjects(state: State, profileId: string | null, database: string |
   )
 }
 
+const id = (o: Found) => `${o.profileId}\u0000${o.database}\u0000${o.schema}\u0000${o.name}`
+
 export function GoToObject() {
   const state = useApp()
   const front = activeTab(state)
@@ -163,13 +166,35 @@ export function GoToObject() {
     () => knownObjects(state, profile?.id ?? null, front?.database ?? null),
     [state, profile?.id, front?.database],
   )
-  const id = (o: Found) => `${o.profileId}\u0000${o.database}\u0000${o.schema}\u0000${o.name}`
   const items: PickItem[] = objects.map((o) => ({
     id: id(o),
     lead: <Icon name={KIND_ICONS[o.kind] ?? 'table'} className="text-muted" />,
     label: `${o.schema}.${o.name}`,
     detail: `${several ? `${profileById(o.profileId)?.name ?? ''} / ` : ''}${o.database} · ${o.kind}`,
   }))
+  // Better names first, then what is nearest the front tab (see lib/rank).
+  const byId = useMemo(() => new Map(objects.map((o) => [id(o), o])), [objects])
+  const rank = useCallback(
+    (list: PickItem[], query: string) => {
+      const near = (o: Found) => (o.profileId === profile?.id ? (o.database === front?.database ? 0 : 1) : 2)
+      const ranked: { item: PickItem; o: Found; r: Rank }[] = []
+      for (const item of list) {
+        const o = byId.get(item.id)
+        const r = o && rankObject(query, o.schema, o.name)
+        if (o && r) ranked.push({ item, o, r })
+      }
+      if (query.trim() !== '') {
+        ranked.sort((a, b) =>
+          compareRanked(
+            { rank: a.r, near: near(a.o), kind: a.o.kind, name: a.o.name },
+            { rank: b.r, near: near(b.o), kind: b.o.kind, name: b.o.name },
+          ),
+        )
+      }
+      return ranked.map(({ item, r }) => ({ item, match: { score: r.score, positions: r.positions } }))
+    },
+    [byId, profile?.id, front?.database],
+  )
   const reading = Object.values(state.indexing)
   const done = reading.reduce((n, r) => n + r.done, 0)
   const total = reading.reduce((n, r) => n + r.total, 0)
@@ -177,8 +202,9 @@ export function GoToObject() {
   return (
     <QuickPick
       title="Go to object"
-      placeholder="Table, view or function in any database…"
+      placeholder="Table, view or function in any database (schema.name narrows)…"
       items={items}
+      rank={rank}
       empty={
         reading.length > 0
           ? 'Reading the databases…'

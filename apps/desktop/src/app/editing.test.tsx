@@ -145,12 +145,13 @@ describe('editing cells', () => {
     ])
   })
 
-  it('adds a row through the form, leaving empty columns to their defaults', async () => {
+  it('adds a row with a value, NULL, or the default per column', async () => {
     const { user, backend } = await editable()
     await user.click(screen.getByRole('button', { name: 'Add row' }))
     const form = await screen.findByRole('dialog', { name: 'Add a row to people' })
     await user.type(within(form).getByLabelText(/^id/), '7')
-    await user.click(within(form).getAllByRole('checkbox')[1] as HTMLElement)
+    const name = within(form).getByRole('group', { name: 'What to insert for name' })
+    await user.click(within(name).getByRole('radio', { name: 'NULL' }))
     await user.click(within(form).getByRole('button', { name: 'Add to changes' }))
     expect(tab().draft?.inserts).toEqual([{ 0: '7', 1: null }])
     await user.keyboard('{Control>}s{/Control}')
@@ -172,6 +173,22 @@ describe('editing cells', () => {
     await user.keyboard('{Control>}j{/Control}{ArrowDown}{Enter}')
     expect(screen.queryByRole('textbox', { name: /New value/ })).toBeNull()
     expect(screen.getByText(/These rows cannot be edited/)).toBeTruthy()
+  })
+})
+
+describe('adding rows', () => {
+  it('sends an empty value as an empty string, unlike the default', async () => {
+    const { user } = await editable()
+    await user.click(screen.getByRole('button', { name: 'Add row' }))
+    const form = await screen.findByRole('dialog', { name: 'Add a row to people' })
+    const name = within(form).getByRole('group', { name: 'What to insert for name' })
+    await user.click(within(name).getByRole('radio', { name: 'Value' }))
+    expect(within(form).getByLabelText(/^name/).getAttribute('placeholder')).toBe('empty string')
+    // Typing then clearing keeps it a value; the id stays the default.
+    await user.type(within(form).getByLabelText(/^id/), '9')
+    await user.clear(within(form).getByLabelText(/^id/))
+    await user.click(within(form).getByRole('button', { name: 'Add to changes' }))
+    expect(tab().draft?.inserts).toEqual([{ 0: '', 1: '' }])
   })
 })
 

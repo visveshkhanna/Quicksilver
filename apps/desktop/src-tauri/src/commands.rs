@@ -10,9 +10,9 @@ use std::sync::Arc;
 use qs_core::{ConnectionConfig, Error};
 use qs_service::saved::HistoryRecorder;
 use qs_service::{
-    AppInfo, ColumnInfo, CopyFormat, DbObject, EditTarget, ExecuteOptions, ForeignKey, ObjectKind,
-    Plan, ResultId, ResultInfo, RowEdit, RunEvent, RunId, Service, SessionId, SessionInfo,
-    SortDirection,
+    AppInfo, ColumnInfo, CopyFormat, CreateObject, DbObject, EditTarget, ExecuteOptions,
+    ForeignKey, ObjectKind, Plan, ResultId, ResultInfo, RowEdit, RunEvent, RunId, Service,
+    SessionId, SessionInfo, SortDirection,
 };
 use qs_store::Store;
 use tauri::State;
@@ -229,6 +229,44 @@ pub async fn explain(
     statement: String,
 ) -> Result<Plan> {
     service.explain(session, &statement).await
+}
+
+/// The statements that would create `object`, for review. Nothing runs.
+#[tauri::command]
+pub async fn plan_create(
+    service: State<'_, Service>,
+    session: SessionId,
+    object: CreateObject,
+) -> Result<Vec<String>> {
+    service.plan_create(session, &object)
+}
+
+/// Creates `object` from statements generated again from it, and returns
+/// them.
+#[tauri::command]
+pub async fn create_object(
+    service: State<'_, Service>,
+    session: SessionId,
+    object: CreateObject,
+) -> Result<Vec<String>> {
+    service.create(session, &object).await
+}
+
+/// Creates an empty SQLite database file at `path`, which must not exist.
+/// An empty file is a valid empty database.
+#[tauri::command]
+pub async fn create_sqlite_file(path: std::path::PathBuf) -> Result<()> {
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .map(drop)
+        .map_err(|err| match err.kind() {
+            std::io::ErrorKind::AlreadyExists => {
+                Error::config(format!("{} already exists", path.display()))
+            }
+            _ => Error::storage(format!("cannot create {}: {err}", path.display())),
+        })
 }
 
 /// The SQL that creates an object.

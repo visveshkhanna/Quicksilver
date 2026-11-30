@@ -101,34 +101,46 @@ export function ConfirmRun() {
   )
 }
 
-/** A new row, column by column; a column left as the default is not sent. */
+type Field = { mode: 'value' | 'null' | 'default'; text: string }
+
+const MODES: [Field['mode'], string][] = [
+  ['value', 'Value'],
+  ['null', 'NULL'],
+  ['default', 'Default'],
+]
+
+/**
+ * A new row, column by column. Each column is a value (empty means an empty
+ * string), NULL, or left to the table's default (not sent at all).
+ */
 export function InsertRow() {
   const dialog = useApp((s) => (s.dialog?.kind === 'insertRow' ? s.dialog : null))
   const tab = useApp((s) => s.tabs.find((t) => t.id === dialog?.tabId))
   const result = tab?.run?.results[tab.run.shown]
-  const [values, setValues] = useState<Record<number, string | null>>({})
+  const [fields, setFields] = useState<Record<number, Field>>({})
   if (!dialog || !tab || !result) return null
-  const field = (i: number, value: string | null | undefined) =>
-    setValues((v) => {
-      const next = { ...v }
-      if (value === undefined) delete next[i]
-      else next[i] = value
-      return next
-    })
+  const fieldOf = (i: number): Field => fields[i] ?? { mode: 'default', text: '' }
+  const set = (i: number, change: Partial<Field>) =>
+    setFields((f) => ({ ...f, [i]: { ...fieldOf(i), ...change } }))
   return (
-    <Modal title={`Add a row to ${result.edit?.table ?? 'the table'}`} onClose={closeDialog} width={560}>
+    <Modal title={`Add a row to ${result.edit?.table ?? 'the table'}`} onClose={closeDialog} width={620}>
       <form
         className="flex flex-col gap-3 p-4"
         onSubmit={(e) => {
           e.preventDefault()
+          const values: Record<number, string | null> = {}
+          for (const [i, f] of Object.entries(fields)) {
+            if (f.mode === 'value') values[Number(i)] = f.text
+            else if (f.mode === 'null') values[Number(i)] = null
+          }
           addInsert(tab.id, result.resultId, values)
-          setValues({})
+          setFields({})
           closeDialog()
         }}
       >
         <div className="grid max-h-[55vh] grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-1.5 overflow-auto">
           {result.columns.map((c, i) => {
-            const value = values[i]
+            const f = fieldOf(i)
             return (
               // biome-ignore lint/suspicious/noArrayIndexKey: columns are positional
               <div key={i} className="contents">
@@ -137,27 +149,42 @@ export function InsertRow() {
                 </label>
                 <input
                   id={`insert-${i}`}
-                  value={value ?? ''}
-                  placeholder={value === null ? 'NULL' : 'default'}
-                  disabled={value === null}
-                  onChange={(e) => field(i, e.target.value === '' ? undefined : e.target.value)}
+                  value={f.mode === 'value' ? f.text : ''}
+                  placeholder={f.mode === 'null' ? 'NULL' : f.mode === 'default' ? 'DEFAULT' : 'empty string'}
+                  // Typing gives the column a value.
+                  onChange={(e) => set(i, { mode: 'value', text: e.target.value })}
                   spellCheck={false}
-                  className="rounded border border-border bg-bg px-2 py-1 font-mono text-[12px] outline-none focus:border-accent disabled:opacity-60"
+                  className={`rounded border border-border bg-bg px-2 py-1 font-mono text-[12px] outline-none focus:border-accent ${
+                    f.mode === 'value' ? '' : 'placeholder:italic'
+                  }`}
                 />
-                <label className="flex items-center gap-1 text-[12px] text-muted">
-                  <input
-                    type="checkbox"
-                    checked={value === null}
-                    onChange={(e) => field(i, e.target.checked ? null : undefined)}
-                  />
-                  NULL
-                </label>
+                <fieldset className="m-0 flex rounded border border-border p-0 text-[11px]">
+                  <legend className="sr-only">What to insert for {c.name}</legend>
+                  {MODES.map(([mode, label]) => (
+                    <label
+                      key={mode}
+                      className={`cursor-default px-1.5 py-0.5 first-of-type:rounded-l last:rounded-r has-focus-visible:outline-2 has-focus-visible:outline-accent ${
+                        f.mode === mode ? 'bg-raised font-medium text-fg' : 'text-muted hover:text-fg'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name={`insert-mode-${i}`}
+                        checked={f.mode === mode}
+                        onChange={() => set(i, { mode })}
+                        className="sr-only"
+                      />
+                      {label}
+                    </label>
+                  ))}
+                </fieldset>
               </div>
             )
           })}
         </div>
         <p className="m-0 text-[12px] text-muted">
-          Empty fields are left out, so the table’s defaults apply. The row is added to the changes to review.
+          Default leaves the column out, so the table’s default applies; a value left empty is an empty
+          string. The row is added to the changes to review.
         </p>
         <div className="-mx-4 -mb-4 mt-1 flex justify-end gap-2 border-t border-border px-4 py-3">
           <Button onClick={closeDialog}>Cancel</Button>

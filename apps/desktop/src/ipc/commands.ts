@@ -4,6 +4,7 @@ import type {
   AppInfo,
   ColumnInfo,
   CopyFormat,
+  CreateObject,
   DbObject,
   EditTarget,
   Engine,
@@ -141,6 +142,21 @@ export function explain(session: number, statement: string): Promise<Plan> {
 }
 
 /** The SQL that creates an object. */
+/** The statements that would create `object`, generated and checked in Rust. Nothing runs. */
+export function planCreate(session: number, object: CreateObject): Promise<string[]> {
+  return invoke('plan_create', { session, object })
+}
+
+/** Creates `object` from statements generated again in Rust; returns them. */
+export function createObject(session: number, object: CreateObject): Promise<string[]> {
+  return invoke('create_object', { session, object })
+}
+
+/** Creates an empty SQLite database file, which must not exist yet. */
+export function createSqliteFile(path: string): Promise<void> {
+  return invoke('create_sqlite_file', { path })
+}
+
 export function objectDdl(session: number, schema: string, name: string, kind: ObjectKind): Promise<string> {
   return invoke('object_ddl', { session, schema, name, kind })
 }

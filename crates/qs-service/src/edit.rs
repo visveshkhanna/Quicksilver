@@ -308,7 +308,7 @@ impl ResultSink for Outcome {
     }
 }
 
-async fn exec(connection: &Connection, sql: &str) -> Result<Option<u64>> {
+pub(crate) async fn exec(connection: &Connection, sql: &str) -> Result<Option<u64>> {
     let mut outcome = Outcome::default();
     connection
         .execute(

@@ -2,6 +2,7 @@ import { Group, Panel, Separator, useDefaultLayout } from 'react-resizable-panel
 import { ConnectionForm } from '../features/connections/ConnectionForm'
 import { ImportDbeaver } from '../features/connections/ImportDbeaver'
 import { PasswordPrompt } from '../features/connections/PasswordPrompt'
+import { CreateNamed, ReviewCreate } from '../features/create/CreateDialogs'
 import { Confirm, ConfirmRun, InsertRow, Prompt, ReviewChanges } from '../features/editing/EditDialogs'
 import { SidePanel } from '../features/inspector/Inspector'
 import { Navigator } from '../features/navigator/Navigator'
@@ -70,6 +71,10 @@ export function App() {
       {dialog?.kind === 'prompt' && <Prompt />}
       {dialog?.kind === 'importDbeaver' && <ImportDbeaver />}
       {dialog?.kind === 'insertRow' && <InsertRow />}
+      {dialog?.kind === 'createNamed' && (
+        <CreateNamed key={`${dialog.what}${dialog.profileId}${dialog.database}`} />
+      )}
+      {dialog?.kind === 'reviewCreate' && <ReviewCreate />}
       <PasswordPrompt />
     </div>
   )

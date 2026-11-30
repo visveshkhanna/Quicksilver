@@ -23,6 +23,7 @@ import {
   useApp,
 } from '../../state/app'
 import { panelStorage } from '../../state/layoutStorage'
+import { TableDesigner } from '../create/TableDesigner'
 import { SqlEditor } from '../editor/SqlEditor'
 import { schemaSourceFor } from '../editor/schemaSource'
 import { Results } from '../results/Results'
@@ -64,7 +65,15 @@ export function Workspace() {
           +
         </button>
       </div>
-      {active ? <TabBody key={active.id} tab={active} /> : <Welcome />}
+      {active ? (
+        active.designer ? (
+          <TableDesigner key={active.id} tab={active} />
+        ) : (
+          <TabBody key={active.id} tab={active} />
+        )
+      ) : (
+        <Welcome />
+      )}
     </main>
   )
 }

@@ -8,6 +8,22 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- The grid's column menu opens from the keyboard on the cursor's column,
+  with `Shift+F10`, the Menu key or a bindable `Alt+ArrowDown`. Hidden
+  columns show as a "N hidden" chip whose menu brings each back.
+- Create databases, schemas and tables:
+  - "New database…" and "New schema…" in the navigator and the command
+    palette ask for a name and show the statement as it is typed. For
+    SQLite, a new database is a new file, added as a connection.
+  - "New table…" opens a table designer tab: columns with types, not null,
+    primary key and defaults; indexes and unique indexes; foreign keys
+    picked from the database's tables; and checks. The SQL is shown beside
+    it as it changes, and `Mod+S` reviews and creates it.
+  - Rust generates and checks every statement, runs a table's statements
+    in one transaction where the engine can undo schema changes (and says
+    so where it cannot), and refuses on read-only connections, where the
+    menu items are disabled. The new object is shown in the navigator, and
+    a created table can be opened from the designer.
 - History and favourites, in a History tab beside the inspector
   (`Mod+Shift+H`):
   - Every run, newest first by day, with identical runs shown once with a
@@ -128,6 +144,13 @@ All notable changes are recorded here. The format follows
 
 ### Changed
 
+- `Mod+P` ranks by how well the query names the object: the exact name,
+  then its start, a word in it, anywhere in it, and its letters in order.
+  Ties go to the front tab's database, then tables, then shorter names.
+  `schema.name` narrows by schema, and the matched letters are
+  highlighted.
+- Adding a row asks per column for a value, NULL or the table's default.
+  A value left empty is an empty string; Default leaves the column out.
 - Tabs keep their names readable: the location gives way first, and says
   only as much as the tabs differ (nothing, the database, or connection and
   database). The editor has room around its line numbers, and the

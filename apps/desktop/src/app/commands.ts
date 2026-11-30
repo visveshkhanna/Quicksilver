@@ -5,6 +5,7 @@ import { useEffect } from 'react'
 import { editorFor, selectionIn } from '../features/editor/registry'
 import { formatIn } from '../features/editor/SqlEditor'
 import { bindingFor, currentPlatform, tabJump } from '../keymap/keymap'
+import { engineInfo } from '../lib/engines'
 import {
   activeTab,
   askDiscardDraft,
@@ -28,6 +29,7 @@ import {
   togglePanel,
   useApp,
 } from '../state/app'
+import { newDatabase, newSchema, openTableDesigner, reviewDesign } from '../state/create'
 import { askClearHistory, favouriteActiveTab } from '../state/favourites'
 
 export type Command = {
@@ -41,6 +43,15 @@ export type Command = {
 const always = () => true
 const hasTarget = (s: State) => Boolean(activeTab(s)?.profileId)
 const isRunning = (s: State) => activeTab(s)?.run?.status === 'running'
+const engineOf = (s: State) => {
+  const engine = s.profiles.find((p) => p.id === activeTab(s)?.profileId)?.engine
+  return engine ? engineInfo(engine) : null
+}
+/** Whether the front tab's connection can have things created on it. */
+const canCreateHere = (s: State) => {
+  const id = activeTab(s)?.profileId
+  return Boolean(id && s.profiles.find((p) => p.id === id)?.mode !== 'readOnly')
+}
 
 /** Moves focus between the front tab's editor and its results grid. */
 export function toggleFocus() {
@@ -119,8 +130,12 @@ export const COMMANDS: readonly Command[] = [
   {
     id: 'review-changes',
     title: 'Review and save the changes to the rows',
-    enabled: (s) => draftSize(activeTab(s)?.draft ?? null) > 0,
-    run: () => void reviewDraft(),
+    enabled: (s) =>
+      draftSize(activeTab(s)?.draft ?? null) > 0 || Boolean(activeTab(s)?.designer?.created === false),
+    run: () => {
+      if (activeTab()?.designer) reviewDesign()
+      else void reviewDraft()
+    },
   },
   {
     id: 'discard-changes',
@@ -198,6 +213,33 @@ export const COMMANDS: readonly Command[] = [
       if (!tab) return
       const range = selectionIn(tab.id)
       void favouriteActiveTab(range ? tab.sql.slice(range.from, range.to) : null)
+    },
+  },
+  {
+    id: 'new-table',
+    title: 'New table…',
+    enabled: canCreateHere,
+    run: () => {
+      const tab = activeTab()
+      if (tab?.profileId) openTableDesigner(tab.profileId, tab.database, null)
+    },
+  },
+  {
+    id: 'new-schema',
+    title: 'New schema…',
+    enabled: (s) => canCreateHere(s) && engineOf(s)?.schemas === true,
+    run: () => {
+      const tab = activeTab()
+      if (tab?.profileId) newSchema(tab.profileId, tab.database)
+    },
+  },
+  {
+    id: 'new-database',
+    title: 'New database…',
+    enabled: (s) => canCreateHere(s) && Boolean(engineOf(s)?.databases || engineOf(s)?.fileBased),
+    run: () => {
+      const tab = activeTab()
+      if (tab?.profileId) newDatabase(tab.profileId)
     },
   },
   {

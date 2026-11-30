@@ -48,6 +48,7 @@ export const BINDINGS: readonly Binding[] = [
   },
   { id: 'select-all-cells', keys: 'Mod+A', title: 'Select every cell', scope: 'grid' },
   { id: 'inspect-row', keys: 'Space', title: 'Show the row in the inspector', scope: 'grid' },
+  { id: 'column-menu', keys: 'Alt+ArrowDown', title: 'Open the menu of the cursor’s column', scope: 'grid' },
   { id: 'edit-cell', keys: 'Enter', title: 'Edit the cell', scope: 'grid' },
   { id: 'set-null', keys: 'Mod+Shift+Backspace', title: 'Set the selected cells to NULL', scope: 'grid' },
   {
@@ -65,6 +66,7 @@ export const GRID_FIXED_KEYS = [
   ['Mod+Up Mod+Down', 'First or last row'],
   ['Home End', 'First or last column'],
   ['F2', 'Edit the cell'],
+  ['Shift+F10', 'Open the menu of the cursor’s column (also the Menu key)'],
   ['Any character', 'Replace the cell’s value, starting with what was typed'],
   ['Enter Tab Escape', 'While editing: keep the value and move down or right, or cancel'],
 ] as const

@@ -1,0 +1,17 @@
+---
+source: crates/qs-sql/src/ddl.rs
+expression: "all(&orders(Some(\"main\")), Dialect::Sqlite)"
+---
+CREATE TABLE "orders" (
+  "id" bigint NOT NULL,
+  "customer_id" bigint NOT NULL,
+  "total" numeric(10, 2) DEFAULT 0,
+  "placed at" timestamp DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY ("id"),
+  CONSTRAINT "orders_customer_fk" FOREIGN KEY ("customer_id") REFERENCES "customers" ("id") ON DELETE CASCADE,
+  CHECK (total >= 0)
+);
+
+CREATE INDEX "orders_customer_id_idx" ON "orders" ("customer_id");
+
+CREATE UNIQUE INDEX "one order per moment" ON "orders" ("customer_id", "placed at")

@@ -200,6 +200,27 @@ describe('the grid', () => {
       }),
     )
   })
+
+  it('opens from the keyboard on the cursor column, and hidden columns come back from the chip', async () => {
+    const { user, grid } = await withRows()
+    grid.focus()
+    await user.keyboard('{ArrowDown}{ArrowRight}')
+    await waitFor(() => expect(gridCursor()).toMatch(/^Row 1 of 3, name:/))
+    await user.keyboard('{Shift>}{F10}{/Shift}')
+    await user.click(await screen.findByRole('menuitem', { name: 'Hide column' }))
+    const chip = await screen.findByRole('button', { name: '1 hidden column' })
+
+    // Alt+ArrowDown, the bindable key, opens it too.
+    grid.focus()
+    await user.keyboard('{ArrowDown}{Alt>}{ArrowDown}{/Alt}')
+    expect(await screen.findByRole('menuitem', { name: 'Show 1 hidden column' })).toBeTruthy()
+    await user.keyboard('{Escape}')
+
+    act(() => chip.focus())
+    await user.keyboard('{Enter}')
+    await user.click(await screen.findByRole('menuitem', { name: 'Show name' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: /hidden column/ })).toBeNull())
+  })
 })
 
 describe('table tabs', () => {

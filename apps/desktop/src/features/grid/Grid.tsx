@@ -5,7 +5,7 @@
 
 import * as Menu from '@radix-ui/react-context-menu'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { MenuContent, MenuItem, MenuSeparator } from '../../app/menu'
+import { DropItem, DropMenu, MenuContent, MenuItem, MenuSeparator } from '../../app/menu'
 import { onThemeChange } from '../../app/theme'
 import * as ipc from '../../ipc/commands'
 import type { Column, CopyFormat } from '../../ipc/types'
@@ -566,6 +566,26 @@ export function Grid({ tabId, result, insertTable }: Props) {
     if (editable()) openDialog({ kind: 'insertRow', tabId })
   }
 
+  /**
+   * Opens the header menu of the cursor's column (or the first) from the
+   * keyboard, as a right-click on its header would.
+   */
+  const openColumnMenu = () => {
+    const element = scroller.current
+    if (!element || colCount === 0) return
+    const col = selection?.focus.col ?? 0
+    const box = element.getBoundingClientRect()
+    const left = Math.max(columnX(l, col, scroll.left), l.gutter)
+    element.dispatchEvent(
+      new MouseEvent('contextmenu', {
+        bubbles: true,
+        cancelable: true,
+        clientX: box.left + left + 8,
+        clientY: box.top + HEADER_HEIGHT - 4,
+      }),
+    )
+  }
+
   const onKeyDown = (event: React.KeyboardEvent) => {
     if (editing) return
     const found = bindingFor(event.nativeEvent, overrides, platform, 'grid')
@@ -578,6 +598,12 @@ export function Grid({ tabId, result, insertTable }: Props) {
       if (found.id === 'edit-cell') startEditing()
       if (found.id === 'set-null') setNull()
       if (found.id === 'delete-rows') deleteRows()
+      if (found.id === 'column-menu') openColumnMenu()
+      return
+    }
+    if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+      event.preventDefault()
+      openColumnMenu()
       return
     }
     if (event.key === 'F2') {
@@ -917,6 +943,42 @@ export function Grid({ tabId, result, insertTable }: Props) {
           </MenuContent>
         )}
       </Menu.Root>
+      {hiddenCount > 0 && (
+        <div className="absolute right-4 bottom-4 z-10">
+          <DropMenu
+            trigger={
+              <button
+                type="button"
+                className="rounded-full border border-border bg-popover px-2.5 py-0.5 text-[11px] text-muted shadow-md hover:text-fg"
+                aria-label={`${hiddenCount} hidden column${hiddenCount === 1 ? '' : 's'}`}
+              >
+                {hiddenCount} hidden
+              </button>
+            }
+          >
+            {states.map((s, i) =>
+              s.hidden ? (
+                <DropItem
+                  // biome-ignore lint/suspicious/noArrayIndexKey: columns are positional
+                  key={i}
+                  onSelect={() =>
+                    reshape((prev) => prev.map((p, j) => (j === i ? { ...p, hidden: false } : p)))
+                  }
+                >
+                  <span>
+                    Show <span className="font-mono">{result.columns[i]?.name}</span>
+                  </span>
+                </DropItem>
+              ) : null,
+            )}
+            {hiddenCount > 1 && (
+              <DropItem onSelect={() => reshape((prev) => prev.map((p) => ({ ...p, hidden: false })))}>
+                Show all {hiddenCount}
+              </DropItem>
+            )}
+          </DropMenu>
+        </div>
+      )}
       <canvas
         ref={canvas}
         aria-hidden

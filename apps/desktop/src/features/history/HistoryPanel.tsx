@@ -426,7 +426,7 @@ function RunRow({
       className={`group relative cursor-default border-l-2 px-3 py-1.5 ${active ? 'border-accent bg-accent/10' : 'border-transparent hover:bg-raised/60'}`}
       title={entry.sql}
     >
-      <div className="line-clamp-2 pr-12 font-mono text-[12px] leading-[1.45] break-all">
+      <div className="line-clamp-2 pr-12 font-mono text-[12px] leading-[1.45] [overflow-wrap:anywhere]">
         {preview(entry.sql)}
       </div>
       <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted">

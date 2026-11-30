@@ -586,6 +586,98 @@ async fn nothing_is_saved_unless_every_change_hits_exactly_one_row() {
     );
 }
 
+fn design(name: &str, columns: &[(&str, &str)]) -> qs_sql::ddl::TableDesign {
+    qs_sql::ddl::TableDesign {
+        schema: None,
+        name: name.into(),
+        columns: columns
+            .iter()
+            .enumerate()
+            .map(|(i, (name, data_type))| qs_sql::ddl::ColumnDesign {
+                name: (*name).into(),
+                data_type: (*data_type).into(),
+                nullable: i != 0,
+                default: None,
+                primary_key: i == 0,
+            })
+            .collect(),
+        indexes: vec![qs_sql::ddl::IndexDesign {
+            name: None,
+            columns: vec![columns.last().map_or_else(String::new, |c| c.0.into())],
+            unique: true,
+        }],
+        foreign_keys: Vec::new(),
+        checks: Vec::new(),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tables_are_created_from_a_design_in_one_transaction() {
+    let service = Service::new();
+    let session = service.connect(&memory()).await.expect("connects").id;
+    let object = CreateObject::Table {
+        design: design("people", &[("id", "integer"), ("email", "text")]),
+    };
+    let planned = service.plan_create(session, &object).expect("plans");
+    assert_eq!(planned.len(), 2, "{planned:?}");
+    let ran = service.create(session, &object).await.expect("creates");
+    assert_eq!(ran, planned);
+    let names: Vec<String> = service
+        .columns(session, "main", "people")
+        .await
+        .expect("columns")
+        .into_iter()
+        .map(|c| c.name)
+        .collect();
+    assert_eq!(names, ["id", "email"]);
+
+    // The second statement fails (its index name is taken by the first
+    // table's), so the new table is rolled back with it.
+    let clash = CreateObject::Table {
+        design: qs_sql::ddl::TableDesign {
+            indexes: vec![qs_sql::ddl::IndexDesign {
+                name: Some("people_email_key".into()),
+                columns: vec!["id".into()],
+                unique: false,
+            }],
+            ..design("other", &[("id", "integer")])
+        },
+    };
+    assert!(service.create(session, &clash).await.is_err());
+    let tables: Vec<String> = service
+        .objects(session, "main")
+        .await
+        .expect("objects")
+        .into_iter()
+        .map(|o| o.name)
+        .collect();
+    assert_eq!(tables, ["people"]);
+
+    // SQLite has neither schemas nor databases to create.
+    assert!(
+        service
+            .plan_create(session, &CreateObject::Schema { name: "s".into() })
+            .is_err()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_is_created_on_a_read_only_connection() {
+    let dir = tempfile::tempdir().expect("dir");
+    let mut config = ConnectionConfig::new(Engine::Sqlite);
+    config.path = Some(dir.path().join("ro.db"));
+    config.options.insert("create".into(), "true".into());
+    let service = Service::new();
+    service.connect(&config).await.expect("creates the file");
+    config.read_only = true;
+    let reader = service.connect(&config).await.expect("connects").id;
+    let object = CreateObject::Table {
+        design: design("t", &[("id", "integer")]),
+    };
+    let err = service.create(reader, &object).await.expect_err("refused");
+    assert!(err.to_string().contains("read-only"), "{err}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn read_only_results_cannot_be_edited() {
     let dir = tempfile::tempdir().expect("dir");

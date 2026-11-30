@@ -16,7 +16,7 @@ import type {
   QueryFields,
   SavedQuery,
 } from '../ipc/store'
-import type { Column, RunEvent } from '../ipc/types'
+import type { Column, CreateObject, RunEvent } from '../ipc/types'
 
 /** Encodes rows as the Rust side's binary page (see `src/ipc/page.ts`). */
 export function encodePage(
@@ -103,6 +103,21 @@ export function objectEntry(
   kind = 'table',
 ) {
   return { profileId, database, schema, name, kind, refreshedMs: 1 } satisfies CatalogEntry
+}
+
+/** What the Rust create gate would say: statements, or the first problem. */
+function fakeCreate(object: CreateObject): string[] {
+  if (object.kind !== 'table') {
+    if (!object.name.trim()) throw { kind: 'config', message: `the ${object.kind} needs a name` }
+    return [`CREATE ${object.kind.toUpperCase()} "${object.name}"`]
+  }
+  const d = object.design
+  if (!d.name.trim()) throw { kind: 'config', message: 'the table needs a name' }
+  const cols = d.columns.map((c) => `"${c.name}" ${c.dataType}`).join(', ')
+  return [
+    `CREATE TABLE "${d.schema}"."${d.name}" (${cols})`,
+    ...d.indexes.map((i) => `CREATE INDEX ON "${d.name}" (${i.columns.join(', ')})`),
+  ]
 }
 
 /** History as the store lists it: filtered, newest first, identical runs grouped on request. */
@@ -312,7 +327,17 @@ export function fakeBackend({
             ]
           : []
       case 'list_columns':
-        return []
+        return args.table === 'orders'
+          ? [
+              { name: 'id', dbType: 'bigint', nullable: false, default: null, primaryKeyPosition: 1 },
+              { name: 'total', dbType: 'numeric', nullable: true, default: null, primaryKeyPosition: null },
+            ]
+          : []
+      case 'plan_create':
+      case 'create_object':
+        return fakeCreate(args.object as CreateObject)
+      case 'create_sqlite_file':
+        return null
       case 'statement_at': {
         // Statements end at `;`: the one the cursor is in, trimmed.
         const script = args.script as string

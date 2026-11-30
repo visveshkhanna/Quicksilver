@@ -9,6 +9,7 @@ import { dbeaverScan, type Profile } from '../../ipc/store'
 import type { ColumnInfo, DbObject } from '../../ipc/types'
 import { keysFor } from '../../keymap/keymap'
 import { copyText } from '../../lib/clipboard'
+import { engineInfo } from '../../lib/engines'
 import {
   askDisconnect,
   createFolder,
@@ -37,6 +38,7 @@ import {
   toggleNode,
   useApp,
 } from '../../state/app'
+import { cannotCreate, newDatabase, newSchema, openTableDesigner } from '../../state/create'
 import {
   allPaths,
   badFolderName,
@@ -654,6 +656,7 @@ function ConnectionNode({ profile, depth }: { profile: Profile; depth: number })
               Edit connection…
             </Item>
             <Item onSelect={() => askMove(profile)}>Move to folder…</Item>
+            <CreateItems profile={profile} database={profile.database} at="connection" />
             <Item onSelect={() => copy(profile.name)}>Copy name</Item>
             <Item onSelect={() => refreshNode(node)}>Refresh</Item>
             {connected && <Item onSelect={() => askDisconnect(profile.id)}>Disconnect</Item>}
@@ -714,6 +717,7 @@ function DatabaseNode({ profile, database, depth }: { profile: Profile; database
             <Item onSelect={() => newTab(target)}>New query here</Item>
             <Item onSelect={() => retarget(target)}>Use in this tab</Item>
             <Separator />
+            <CreateItems profile={profile} database={database} at="database" />
             <Item onSelect={() => copy(database)}>Copy name</Item>
             <Item onSelect={() => refreshNode(node)}>Refresh</Item>
           </>
@@ -769,6 +773,7 @@ function SchemaNode({
         menu={
           <>
             <Item onSelect={() => newTab({ profileId: profile.id, database })}>New query here</Item>
+            <CreateItems profile={profile} database={database} schema={schema} at="schema" />
             <Item onSelect={() => copy(schema)}>Copy name</Item>
             <Item onSelect={() => refreshNode(node)}>Refresh</Item>
           </>
@@ -912,5 +917,45 @@ function ColumnLeaf({ column, depth }: { column: ColumnInfo; depth: number }) {
         {column.nullable ? '' : ' not null'}
       </span>
     </div>
+  )
+}
+
+/**
+ * "New database / schema / table" for a node, as far as the engine has
+ * them. Disabled, saying why, on a read-only connection.
+ */
+function CreateItems({
+  profile,
+  database,
+  schema = null,
+  at,
+}: {
+  profile: Profile
+  database: string | null
+  schema?: string | null
+  at: 'connection' | 'database' | 'schema'
+}) {
+  const info = engineInfo(profile.engine)
+  const disabled = cannotCreate(profile.id) !== null
+  const items: [string, () => void][] = []
+  if (at === 'connection' && (info.databases || info.fileBased)) {
+    items.push([info.fileBased ? 'New database file…' : 'New database…', () => newDatabase(profile.id)])
+  }
+  if (at !== 'schema' && info.schemas && (at === 'database' || !info.databases)) {
+    items.push(['New schema…', () => newSchema(profile.id, database)])
+  }
+  if (at !== 'connection' || !info.databases) {
+    items.push(['New table…', () => openTableDesigner(profile.id, database, schema)])
+  }
+  if (items.length === 0) return null
+  return (
+    <>
+      {items.map(([label, run]) => (
+        <Item key={label} onSelect={run} disabled={disabled}>
+          {disabled ? `${label.replace('…', '')} (read-only)` : label}
+        </Item>
+      ))}
+      <Separator />
+    </>
   )
 }

@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { Highlighted, Modal } from '../../app/ui'
 import { currentPlatform } from '../../keymap/keymap'
-import { fuzzyFilter } from '../../lib/fuzzy'
+import { fuzzyFilter, type Match } from '../../lib/fuzzy'
 
 export type PickItem = {
   id: string
@@ -29,6 +29,7 @@ export function QuickPick({
   onClose,
   empty,
   footer,
+  rank,
 }: {
   title: string
   placeholder: string
@@ -37,6 +38,8 @@ export function QuickPick({
   onClose: () => void
   empty: string
   footer?: ReactNode
+  /** Orders and highlights the items for a query, instead of the plain fuzzy match. */
+  rank?: (items: PickItem[], query: string) => { item: PickItem; match: Match }[]
 }) {
   const [query, setQuery] = useState('')
   const [index, setIndex] = useState(0)
@@ -44,8 +47,11 @@ export function QuickPick({
 
   const matches = useMemo(
     () =>
-      fuzzyFilter(items, query, (i) => (i.detail ? `${i.label} ${i.detail}` : i.label)).slice(0, MAX_SHOWN),
-    [items, query],
+      (rank
+        ? rank(items, query)
+        : fuzzyFilter(items, query, (i) => (i.detail ? `${i.label} ${i.detail}` : i.label))
+      ).slice(0, MAX_SHOWN),
+    [items, query, rank],
   )
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: scroll when the highlighted row changes

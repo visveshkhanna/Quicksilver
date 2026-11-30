@@ -13,6 +13,7 @@ import * as saved from '../ipc/store'
 import type {
   Column,
   ColumnInfo,
+  CreateObject,
   DbObject,
   EditTarget,
   Plan,
@@ -21,6 +22,7 @@ import type {
   SessionInfo,
   SortDirection,
   StatementOutcome,
+  TableDesign,
 } from '../ipc/types'
 import type { Overrides } from '../keymap/keymap'
 import { setEngines } from '../lib/engines'
@@ -107,6 +109,18 @@ export type Tab = {
   table: TableSource | null
   filter: string
   draft: Draft | null
+  /** Set on a table designer tab, which shows the design instead of an editor. */
+  designer: Designer | null
+}
+
+/** A table being designed, and whether it was created. */
+export type Designer = {
+  design: TableDesign
+  /** Where it goes. */
+  profileId: string
+  database: string | null
+  /** Set once it exists. */
+  created: boolean
 }
 
 export type Dialog =
@@ -148,6 +162,20 @@ export type Dialog =
     }
   | { kind: 'importDbeaver' }
   | { kind: 'favourites' }
+  | { kind: 'createNamed'; what: 'database' | 'schema'; profileId: string; database: string | null }
+  | {
+      kind: 'reviewCreate'
+      title: string
+      profileId: string
+      database: string | null
+      object: CreateObject
+      /** Exactly what will run: Rust generates it again from `object` and must agree. */
+      statements: string[]
+      error: string | null
+      applying: boolean
+      /** Called with the statements that ran. */
+      done: () => void
+    }
 
 export type PasswordRequest = {
   profile: Profile
@@ -797,6 +825,7 @@ const blankTab: Omit<Tab, 'id' | 'title'> = {
   table: null,
   filter: '',
   draft: null,
+  designer: null,
 }
 
 export function activeTab(state: State = get()): Tab | undefined {
@@ -809,7 +838,8 @@ function persistTab(tab: Tab, now = false) {
   const write = () => {
     saveTimers.delete(tab.id)
     const current = get().tabs.find((t) => t.id === tab.id)
-    if (!current) return Promise.resolve()
+    // A designer is not a query; it is not kept between runs.
+    if (!current || current.designer) return Promise.resolve()
     const position = get().tabs.indexOf(current)
     return saved
       .saveBuffer({
@@ -840,7 +870,7 @@ export function unsavedChanges(): number {
   return get().tabs.reduce((n, t) => n + draftSize(t.draft), 0)
 }
 
-function updateTab(id: string, change: Partial<Tab> | ((tab: Tab) => Partial<Tab>)) {
+export function updateTab(id: string, change: Partial<Tab> | ((tab: Tab) => Partial<Tab>)) {
   set((s) => ({
     tabs: s.tabs.map((t) =>
       t.id === id ? { ...t, ...(typeof change === 'function' ? change(t) : change) } : t,

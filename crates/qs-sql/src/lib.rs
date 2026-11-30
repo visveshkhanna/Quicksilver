@@ -4,6 +4,7 @@
 //! check them before anything runs.
 
 pub mod classify;
+pub mod ddl;
 pub mod edit;
 pub mod gate;
 pub mod split;
