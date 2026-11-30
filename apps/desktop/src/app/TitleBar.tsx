@@ -90,6 +90,7 @@ export function TitleBar() {
       <button
         type="button"
         onClick={() => openDialog({ kind: 'switcher' })}
+        data-tour="database"
         className="ml-auto flex items-center gap-2 rounded px-1.5 py-0.5 text-muted hover:bg-raised"
       >
         Switch database <Kbd id="switch-database" />

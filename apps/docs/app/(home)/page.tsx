@@ -1,7 +1,9 @@
 import {
   ArrowRight,
+  Bot,
   Braces,
   Database,
+  Eye,
   FileClock,
   GitBranch,
   KeyRound,
@@ -12,9 +14,11 @@ import {
   ShieldCheck,
   Sparkles,
   Table2,
+  Check,
 } from 'lucide-react';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
+import { AgentDemo } from '@/components/home/agent-demo';
 import { Mercury } from '@/components/home/mercury';
 import { PaletteDemo } from '@/components/home/palette-demo';
 import { ProductWindow } from '@/components/home/product-window';
@@ -62,6 +66,7 @@ export default function HomePage() {
     <main className="relative flex flex-1 flex-col overflow-x-clip">
       <Hero />
       <Numbers />
+      <Agents />
       <Keyboard />
       <Safety />
       <Features />
@@ -84,13 +89,13 @@ function Hero() {
       </div>
       <div className="mx-auto flex max-w-4xl flex-col items-center text-center">
         <Link
-          href="/docs/changelog"
+          href="/docs/guides/ai-agents"
           className="group mb-8 inline-flex items-center gap-2 rounded-full border bg-fd-background/70 py-1 pr-3 pl-1 text-sm text-fd-muted-foreground backdrop-blur transition-colors hover:text-fd-foreground"
         >
           <span className="rounded-full bg-fd-primary px-2 py-0.5 text-xs font-medium text-fd-primary-foreground">
             New
           </span>
-          History, favourites and a table designer
+          AI agents over MCP: Claude Code, Cursor and more, with you in control
           <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
         </Link>
         <h1 className="text-5xl font-semibold tracking-[-0.04em] text-balance sm:text-7xl">
@@ -155,6 +160,65 @@ function Numbers() {
           </div>
         ))}
       </dl>
+    </section>
+  );
+}
+
+const CLIENTS = ['Claude Code', 'Cursor', 'VS Code', 'Windsurf', 'Codex', 'Gemini CLI', 'Claude Desktop'];
+
+function Agents() {
+  const guards: [ReactNode, string, string][] = [
+    [<Lock key="l" className="size-4" />, 'Off until you say so', 'Each connection is invisible to agents until you open it to them.'],
+    [<ShieldCheck key="s" className="size-4" />, 'Read-only, for real', 'Agent queries run on a session the database itself keeps read-only.'],
+    [<Check key="c" className="size-4" />, 'Writes need your yes', 'An agent proposes; you read every statement and approve or decline.'],
+    [<Eye key="e" className="size-4" />, 'Nothing out of sight', 'Every agent query opens live in its own tab, and stays in History.'],
+  ];
+  return (
+    <section className="relative px-6 py-24">
+      <div className="absolute inset-0 -z-10 bg-[radial-gradient(50%_40%_at_50%_30%,var(--qs-glow),transparent)] opacity-60" />
+      <div className="mx-auto max-w-6xl">
+        <div className="mx-auto max-w-3xl text-center">
+          <Eyebrow>AI agents · MCP</Eyebrow>
+          <h2 className="mt-3 text-4xl font-semibold tracking-tight text-balance sm:text-5xl">
+            Your agent explores the data. <span className="chrome-text">You watch every query.</span>
+          </h2>
+          <p className="mt-4 text-lg text-fd-muted-foreground">
+            Quicksilver has an MCP server built in. Claude Code, Cursor and other agents use your connections, with the
+            passwords Quicksilver already holds, to find tables, follow joins, run and explain queries, and open
+            results for you. Each one shows up live in the app, and nothing is written unless you approve it.
+          </p>
+        </div>
+        <div className="mt-14">
+          <AgentDemo />
+        </div>
+        <ul className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {guards.map(([icon, title, text]) => (
+            <li key={title} className="rounded-2xl border bg-fd-card/70 p-5">
+              <span className="grid size-8 place-items-center rounded-lg border bg-fd-background text-fd-primary">
+                {icon}
+              </span>
+              <h3 className="mt-3 font-semibold">{title}</h3>
+              <p className="mt-1 text-sm text-fd-muted-foreground">{text}</p>
+            </li>
+          ))}
+        </ul>
+        <div className="mt-10 flex flex-col items-center gap-4">
+          <ul className="flex flex-wrap justify-center gap-2">
+            {CLIENTS.map((c) => (
+              <li key={c} className="inline-flex items-center gap-1.5 rounded-full border bg-fd-background/70 px-3 py-1 text-sm">
+                <Bot className="size-3.5 text-fd-primary" /> {c}
+              </li>
+            ))}
+            <li className="rounded-full px-3 py-1 text-sm text-fd-muted-foreground">and any MCP client</li>
+          </ul>
+          <Link
+            href="/docs/guides/ai-agents"
+            className="inline-flex items-center gap-2 rounded-full bg-fd-primary px-5 py-2.5 font-medium text-fd-primary-foreground shadow-lg shadow-fd-primary/25 transition hover:brightness-110"
+          >
+            Set up an agent in a minute <ArrowRight className="size-4" />
+          </Link>
+        </div>
+      </div>
     </section>
   );
 }
@@ -352,8 +416,9 @@ function Features() {
           <Card className="md:col-span-2" icon={<MoonStar className="size-4" />} title="Light, dark, or the system's">
             Both themes are designed, not inverted. Even the grid's canvas repaints when macOS switches.
           </Card>
-          <Card className="md:col-span-2" icon={<ArrowRight className="size-4" />} title="Moving from DBeaver?">
-            Import its connections, folders and saved passwords in one step. They go straight into the encrypted store.
+          <Card className="md:col-span-2" icon={<ArrowRight className="size-4" />} title="Moving from another client?">
+            Import DBeaver's connections, folders and saved passwords in one step, with more clients to come. They go
+            straight into the encrypted store.
           </Card>
         </div>
       </div>

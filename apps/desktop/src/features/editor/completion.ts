@@ -1,10 +1,22 @@
 // Schema-aware completion for the SQL editor: tables from the catalog cache,
-// columns of the tables a statement reads (through their aliases), and whole
-// `JOIN … ON` conditions from foreign keys.
+// columns of the tables a statement reads (through their aliases), whole
+// `JOIN … ON` conditions from foreign keys, and conditions: operators for a
+// column's type, then values that fit it (see conditions.ts).
 
 import type { Completion, CompletionContext, CompletionResult } from '@codemirror/autocomplete'
 import type { ColumnInfo, ForeignKey } from '../../ipc/types'
-import { ident, refName, type TableRef, wantAt } from './sqlContext'
+import {
+  type ColumnRef,
+  categoryOf,
+  conditionAt,
+  NEXT_OPTIONS,
+  operatorOptions,
+  ownValueOptions,
+  suggestsOwnValues,
+  valueOptions,
+} from './conditions'
+import { keywordOptions } from './keywords'
+import { ident, refName, statementTokens, type TableRef, wantAt } from './sqlContext'
 
 export type SchemaTable = { schema: string; name: string; kind: string }
 
@@ -12,12 +24,16 @@ export type SchemaTable = { schema: string; name: string; kind: string }
 export type SchemaSource = {
   /** The schema unqualified names resolve to (`public`, `main`). */
   defaultSchema: string
+  /** The SQL dialect: `postgres`, `sqlite`, … */
+  dialect: string
   /** Tables, views and the like, known without asking the server. */
   tables(): SchemaTable[]
   /** The columns of a table; may ask the server. */
   columns(schema: string, table: string): Promise<ColumnInfo[]>
   /** The foreign keys starting or ending in a schema; may ask the server. */
   foreignKeys(schema: string): Promise<ForeignKey[]>
+  /** A column's most frequent values, as text; asks the server once. */
+  values(schema: string, table: string, column: string): Promise<string[]>
 }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
@@ -88,56 +104,158 @@ async function joinConditions(
   return options
 }
 
-/** A CodeMirror completion source over `source()`; `null` while the tab has no database. */
+/** The column a condition names, with the table it is in. */
+async function findColumn(
+  source: SchemaSource,
+  ref: ColumnRef,
+  scope: TableRef[],
+): Promise<{ table: SchemaTable; column: ColumnInfo } | null> {
+  const candidates = ref.qualifier
+    ? scope.filter(
+        (r) => (r.alias && same(r.alias, ref.qualifier as string)) || same(r.name, ref.qualifier as string),
+      )
+    : scope
+  for (const candidate of candidates) {
+    const table = resolve(source, candidate)
+    if (!table) continue
+    const column = (await source.columns(table.schema, table.name)).find((c) => same(c.name, ref.name))
+    if (column) return { table, column }
+  }
+  return null
+}
+
+/** Completion for conditions, or `null` when the cursor is not in one. */
+async function completeCondition(
+  source: SchemaSource,
+  sql: string,
+  pos: number,
+  scope: TableRef[],
+): Promise<CompletionResult | null> {
+  const want = conditionAt(sql, pos)
+  if (!want) return null
+  if (want.kind === 'next') return { from: want.from, options: NEXT_OPTIONS, validFor: /^\w*$/ }
+  const found = await findColumn(source, want.column, scope)
+  if (!found) return null
+  const category = categoryOf(found.column.dbType)
+  if (want.kind === 'operator') {
+    return {
+      from: want.from,
+      options: operatorOptions(category, source.dialect, found.column.nullable),
+      validFor: /^\w*$/,
+    }
+  }
+  const own =
+    suggestsOwnValues(category) && !want.operator.endsWith('LIKE') && !want.operator.startsWith('IS')
+      ? ownValueOptions(
+          await source.values(found.table.schema, found.table.name, found.column.name),
+          category,
+        )
+      : []
+  const options = [...own, ...valueOptions(category, want.operator, source.dialect)]
+  return options.length === 0 ? null : { from: want.from, options }
+}
+
+/**
+ * Completions at `pos` in `sql` from `schema`: what CodeMirror asks for,
+ * without CodeMirror, so the filter bar can ask with its own text.
+ */
+export async function completeSql(
+  schema: SchemaSource,
+  sql: string,
+  pos: number,
+  explicit: boolean,
+): Promise<CompletionResult | null> {
+  const { want, scope } = wantAt(sql, pos)
+  if (want.kind === 'any') {
+    const condition = await completeCondition(schema, sql, pos, scope)
+    if (condition) return condition
+  }
+  const typed = pos > want.from
+  // Only offer names unprompted once something is typed, or after a `.`.
+  if (!explicit && !typed && want.kind !== 'member' && want.kind !== 'joinCondition') return null
+
+  let options: Completion[] = []
+  switch (want.kind) {
+    case 'member': {
+      const ref = scope.find(
+        (r) => (r.alias && same(r.alias, want.qualifier)) || same(r.name, want.qualifier),
+      )
+      const table = ref ? resolve(schema, ref) : null
+      if (table) {
+        const columns = await schema.columns(table.schema, table.name)
+        options = columns.map((c) => columnOption(c, ''))
+      } else {
+        // `schema.` lists that schema's tables.
+        options = schema
+          .tables()
+          .filter((t) => same(t.schema, want.qualifier))
+          .map((t) => ({ label: ident(t.name), type: 'class', detail: t.kind }))
+      }
+      break
+    }
+    case 'table':
+      options = tableOptions(schema)
+      break
+    case 'joinCondition':
+      options = await joinConditions(schema, want.table, scope)
+      break
+    case 'any': {
+      const lists = await Promise.all(
+        scope.map(async (ref) => {
+          const table = resolve(schema, ref)
+          if (!table) return []
+          const columns = await schema.columns(table.schema, table.name)
+          return columns.map((c) => columnOption(c, scope.length > 1 ? refName(ref) : '', 2))
+        }),
+      )
+      // Keywords that fit the clause: first in a statement or right after a
+      // table, behind the columns elsewhere.
+      const before = statementTokens(sql, pos).filter((t) => t.end <= want.from)
+      const last = before[before.length - 1]
+      const afterName =
+        last !== undefined && last.kind !== 'punct' && !(last.kind === 'word' && CLAUSE_END.test(last.text))
+      const keywords = keywordOptions(before, schema.dialect).map((k) => ({
+        ...k,
+        boost: (k.boost ?? 0) + (before.length === 0 || afterName ? 20 : -10),
+      }))
+      options = [...lists.flat(), ...keywords, ...tableOptions(schema).map((o) => ({ ...o, boost: -1 }))]
+      break
+    }
+  }
+  if (options.length === 0) return null
+  return { from: want.from, options, validFor: /^[\w$"]*$/ }
+}
+
+/** Words after which a name comes, not a keyword. */
+const CLAUSE_END =
+  /^(select|where|and|or|not|on|by|set|from|join|having|into|update|values|distinct|as|in|is|like|ilike|between|case|when|then|else|with)$/i
+
+/** What completion knows without a database: keywords only. */
+const NO_SCHEMA: SchemaSource = {
+  defaultSchema: '',
+  dialect: 'standard',
+  tables: () => [],
+  columns: async () => [],
+  foreignKeys: async () => [],
+  values: async () => [],
+}
+
+/**
+ * A CodeMirror completion source over `source()`. Without a database (a tab
+ * with none chosen) it still completes keywords.
+ */
 export function schemaCompletion(source: () => SchemaSource | null) {
   return async (context: CompletionContext): Promise<CompletionResult | null> => {
-    const schema = source()
-    if (!schema) return null
-    const sql = context.state.doc.toString()
-    const { want, scope } = wantAt(sql, context.pos)
-    const typed = context.pos > want.from
-    // Only offer names unprompted once something is typed, or after a `.`.
-    if (!context.explicit && !typed && want.kind !== 'member' && want.kind !== 'joinCondition') return null
-
-    let options: Completion[] = []
-    switch (want.kind) {
-      case 'member': {
-        const ref = scope.find(
-          (r) => (r.alias && same(r.alias, want.qualifier)) || same(r.name, want.qualifier),
-        )
-        const table = ref ? resolve(schema, ref) : null
-        if (table) {
-          const columns = await schema.columns(table.schema, table.name)
-          options = columns.map((c) => columnOption(c, ''))
-        } else {
-          // `schema.` lists that schema's tables.
-          options = schema
-            .tables()
-            .filter((t) => same(t.schema, want.qualifier))
-            .map((t) => ({ label: ident(t.name), type: 'class', detail: t.kind }))
-        }
-        break
-      }
-      case 'table':
-        options = tableOptions(schema)
-        break
-      case 'joinCondition':
-        options = await joinConditions(schema, want.table, scope)
-        break
-      case 'any': {
-        const lists = await Promise.all(
-          scope.map(async (ref) => {
-            const table = resolve(schema, ref)
-            if (!table) return []
-            const columns = await schema.columns(table.schema, table.name)
-            return columns.map((c) => columnOption(c, scope.length > 1 ? refName(ref) : '', 2))
-          }),
-        )
-        options = [...lists.flat(), ...tableOptions(schema).map((o) => ({ ...o, boost: -1 }))]
-        break
-      }
-    }
-    if (options.length === 0) return null
-    return { from: want.from, options, validFor: /^[\w$"]*$/ }
+    const schema = source() ?? NO_SCHEMA
+    return completeSql(schema, context.state.doc.toString(), context.pos, context.explicit)
   }
+}
+
+/**
+ * Opens completion by itself where typing a name would not: after the space
+ * that follows a column, an operator or a whole condition, and after `=`,
+ * `<`, `>`, `(` and `,` in a condition.
+ */
+export function conditionTrigger(sql: string, head: number, inserted: string): boolean {
+  return /^[ =<>(,]$/.test(inserted) && conditionAt(sql, head) !== null
 }

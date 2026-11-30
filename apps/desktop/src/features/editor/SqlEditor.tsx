@@ -11,6 +11,7 @@ import {
   closeBracketsKeymap,
   closeCompletion,
   completionKeymap,
+  startCompletion,
 } from '@codemirror/autocomplete'
 import { defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory } from '@codemirror/commands'
 import {
@@ -42,7 +43,7 @@ import { useEffect, useRef } from 'react'
 import type { FormatOptionsWithLanguage } from 'sql-formatter'
 import type { Engine } from '../../ipc/types'
 import { engineInfo } from '../../lib/engines'
-import { type SchemaSource, schemaCompletion } from './completion'
+import { conditionTrigger, type SchemaSource, schemaCompletion } from './completion'
 import { editorHooks, parked, views, wiring } from './registry'
 
 // --- Marks: the statement that just ran, and where an error is -------------------
@@ -102,7 +103,7 @@ editorHooks.closeCompletion = (id) => {
 
 // --- Looks ---------------------------------------------------------------------
 
-const highlight = HighlightStyle.define([
+export const highlight = HighlightStyle.define([
   { tag: [tags.keyword, tags.operatorKeyword, tags.modifier], color: 'var(--color-syntax-keyword)' },
   { tag: [tags.string, tags.special(tags.string)], color: 'var(--color-syntax-string)' },
   { tag: [tags.number, tags.bool, tags.null], color: 'var(--color-syntax-number)' },
@@ -115,7 +116,7 @@ const highlight = HighlightStyle.define([
   { tag: [tags.special(tags.name), tags.quote], color: 'var(--color-fg)' },
 ])
 
-const theme = EditorView.theme({
+export const theme = EditorView.theme({
   '&': { height: '100%', backgroundColor: 'var(--color-bg)', color: 'var(--color-fg)', fontSize: '13px' },
   '&.cm-focused': { outline: 'none' },
   '.cm-scroller': { fontFamily: 'var(--font-mono)', lineHeight: '1.6' },
@@ -165,9 +166,26 @@ const DIALECTS: Record<string, SQLDialect> = {
   mssql: MSSQL,
 }
 
-function dialectFor(engine: Engine | null): SQLDialect {
+export function dialectFor(engine: Engine | null): SQLDialect {
   return (engine && DIALECTS[engineInfo(engine).highlight]) || StandardSQL
 }
+
+/**
+ * Opens completion by itself in a condition, where typing a name would not:
+ * after the space that follows a column, an operator or a whole condition.
+ */
+export const conditionCompletion = EditorView.updateListener.of((update) => {
+  if (!update.docChanged || !update.transactions.some((tr) => tr.isUserEvent('input.type'))) return
+  let inserted = ''
+  update.changes.iterChanges((_fa, _ta, _fb, _tb, text) => {
+    inserted = text.toString()
+  })
+  const head = update.state.selection.main.head
+  if (conditionTrigger(update.state.doc.toString(), head, inserted)) {
+    // After this update finishes: CodeMirror does not take a new one inside it.
+    queueMicrotask(() => startCompletion(update.view))
+  }
+})
 
 type Props = {
   tabId: string
@@ -238,6 +256,7 @@ export function SqlEditor({
               ]),
               marks,
               theme,
+              conditionCompletion,
               EditorView.contentAttributes.of({
                 'aria-label': 'SQL editor',
                 spellcheck: 'false',

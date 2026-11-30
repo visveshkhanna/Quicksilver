@@ -12,8 +12,17 @@ const col = (name: string, pk: number | null = null): ColumnInfo => ({
   primaryKeyPosition: pk,
 })
 
+const typed = (name: string, dbType: string, nullable = true): ColumnInfo => ({
+  name,
+  dbType,
+  nullable,
+  default: null,
+  primaryKeyPosition: null,
+})
+
 const source: SchemaSource = {
   defaultSchema: 'public',
+  dialect: 'postgres',
   tables: () => [
     { schema: 'sales', name: 'orders', kind: 'table' },
     { schema: 'sales', name: 'accounts', kind: 'table' },
@@ -24,8 +33,17 @@ const source: SchemaSource = {
     table === 'orders'
       ? [col('id', 1), col('account_id')]
       : table === 'accounts'
-        ? [col('id', 1), col('name')]
+        ? [
+            col('id', 1),
+            col('name'),
+            typed('status', 'varchar', false),
+            typed('active', 'bool'),
+            typed('created_at', 'timestamptz'),
+            typed('balance', 'numeric'),
+          ]
         : [],
+  values: async (_schema, _table, column) =>
+    column === 'status' ? ['active', "o'neil"] : column === 'balance' ? ['0', '12.5'] : [],
   foreignKeys: async (): Promise<ForeignKey[]> => [
     {
       name: 'orders_account_id_fkey',
@@ -77,5 +95,86 @@ describe('schema completion', () => {
     const result = await complete('select a| from sales.orders')
     expect(result?.labels.slice(0, 2)).toEqual(['id', 'account_id'])
     expect(result?.labels).toContain('sales.accounts')
+  })
+})
+
+describe('condition completion', () => {
+  const labels = async (sql: string) => (await complete(sql))?.labels ?? null
+
+  it('offers the operators a column’s type allows, once a space follows it', async () => {
+    expect(await labels('select * from sales.accounts where status|')).not.toContain('=')
+    const text = await labels('select * from sales.accounts where status |')
+    expect(text).toEqual(expect.arrayContaining(['=', "ILIKE '%…%'", "LIKE '…%'", 'IN (…)', 'IS NULL']))
+    const number = await labels('select * from sales.accounts a where a.balance |')
+    expect(number).toEqual(expect.arrayContaining(['>', '<=', 'BETWEEN … AND …']))
+    expect(number).not.toContain("ILIKE '%…%'")
+    expect(await labels('select * from sales.accounts where active and created_at |')).toEqual(
+      expect.arrayContaining(['>=', '<', 'BETWEEN … AND …']),
+    )
+    expect(await labels('select * from sales.accounts where active |')).toEqual(
+      expect.arrayContaining(['IS TRUE', 'IS FALSE']),
+    )
+  })
+
+  it('offers values that fit: the column’s own, true and false, dates', async () => {
+    expect(await labels('select * from sales.accounts where status = |')).toEqual(["'active'", "'o''neil'"])
+    expect(await labels("select * from sales.accounts where status in ('active', |")).toEqual([
+      "'active'",
+      "'o''neil'",
+    ])
+    expect(await labels('select * from sales.accounts where balance >= |')).toEqual(['0', '12.5'])
+    expect(await labels('select * from sales.accounts where active = |')).toEqual(['TRUE', 'FALSE'])
+    expect(await labels('select * from sales.accounts where created_at >= |')).toContain(
+      "now() - interval '7 days'",
+    )
+    expect(await labels('select * from sales.accounts where name is not |')).toEqual(['NULL'])
+    expect(await labels('select * from sales.accounts where balance between 0 and |')).toEqual(['0', '12.5'])
+  })
+
+  it('offers what follows a whole condition', async () => {
+    expect(await labels("select * from sales.accounts where status = 'active' |")).toEqual([
+      'AND',
+      'OR',
+      'ORDER BY',
+      'LIMIT',
+    ])
+  })
+})
+
+describe('keyword completion', () => {
+  /** The best options for what is typed, as the editor ranks them. */
+  async function best(sql: string, schema: SchemaSource | null = source) {
+    const pos = sql.indexOf('|')
+    const state = EditorState.create({ doc: sql.replace('|', '') })
+    const result = await schemaCompletion(() => schema)(new CompletionContext(state, pos, false))
+    const typed = sql.slice(result?.from ?? pos, pos).toLowerCase()
+    return (result?.options ?? [])
+      .filter((o) => o.label.toLowerCase().startsWith(typed))
+      .sort((a, b) => (b.boost ?? 0) - (a.boost ?? 0))
+      .map((o) => o.label)
+  }
+
+  it('starts statements, with or without a database', async () => {
+    expect((await best('sel|'))[0]).toBe('SELECT')
+    expect((await best('select 1; up|'))[0]).toBe('UPDATE')
+    expect((await best('del|', null))[0]).toBe('DELETE FROM')
+    expect((await best('ins|', null))[0]).toBe('INSERT INTO')
+  })
+
+  it('offers the clauses that may follow, ahead of names', async () => {
+    expect((await best('select id f|'))[0]).toBe('FROM')
+    expect((await best('select * from sales.orders w|'))[0]).toBe('WHERE')
+    expect(await best('select * from sales.orders o l|')).toEqual(
+      expect.arrayContaining(['LEFT JOIN', 'LIMIT']),
+    )
+    expect((await best('update sales.orders s|'))[0]).toBe('SET')
+    expect((await best('select * from sales.orders order by id d|'))[0]).toBe('DESC')
+    expect((await best('select * from sales.orders group by id h|'))[0]).toBe('HAVING')
+    expect((await best('insert into sales.orders (id) v|'))[0]).toBe('VALUES')
+    expect((await best("select * from sales.accounts where status = 'x' a|"))[0]).toBe('AND')
+  })
+
+  it('keeps columns ahead of keywords where a name belongs', async () => {
+    expect((await best('select * from sales.orders where a|'))[0]).toBe('account_id')
   })
 })

@@ -8,6 +8,15 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- Keyword completion that knows the clause it is in: statements at the
+  start, then what may follow (FROM after SELECT, WHERE and joins after
+  FROM, SET after UPDATE, VALUES after INSERT INTO, …), with each dialect's
+  own words. It works before a tab has a database too.
+- Completion for conditions, in the editor and the WHERE bar: after a
+  column, the operators its type allows; after an operator, values that fit
+  it, among them the column's most frequent values (from its first 5,000
+  rows); after a whole condition, AND, OR, ORDER BY and LIMIT. The WHERE bar
+  is now a one-line SQL editor that lists the table's columns when focused.
 - AI agents over MCP: Claude Code, Cursor, VS Code, Windsurf, Codex,
   Gemini CLI and Claude Desktop can use Quicksilver's connections through a
   built-in MCP server (Streamable HTTP on `127.0.0.1` with a token, or
@@ -192,6 +201,10 @@ All notable changes are recorded here. The format follows
 
 ### Changed
 
+- Tabs no longer show a database button above the editor: the title bar
+  shows where the front tab runs, and Switch database (`Mod+K`) changes it.
+- The dark theme is neutral black, with blue only as the accent, and every
+  dialog has a close button in its header.
 - Importing connections is now Import from other clients, with DBeaver as
   the first client; more can be added without changing the dialog.
 - Deleting a connection also deletes its favourites and history and closes

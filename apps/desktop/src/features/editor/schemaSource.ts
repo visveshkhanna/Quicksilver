@@ -12,6 +12,7 @@ const TABLE_KINDS = new Set(['table', 'view', 'materializedView', 'foreignTable'
 
 const columnCache = new Map<string, Promise<ColumnInfo[]>>()
 const keyCache = new Map<string, Promise<ForeignKey[]>>()
+const valueCache = new Map<string, Promise<string[]>>()
 
 function cached<T>(
   cache: Map<string, Promise<T>>,
@@ -38,6 +39,7 @@ export function schemaSourceFor(tab: Pick<Tab, 'profileId' | 'database'>): Schem
   const target = `${profile.id}\u0000${tab.database ?? profile.database ?? ''}`
   return {
     defaultSchema: engineInfo(profile.engine).defaultSchema ?? '',
+    dialect: engineInfo(profile.engine).highlight,
     tables(): SchemaTable[] {
       const database = tab.database ?? profile.database
       return useApp
@@ -66,12 +68,20 @@ export function schemaSourceFor(tab: Pick<Tab, 'profileId' | 'database'>): Schem
         async () => ipc.listForeignKeys((await ensureSession(profile.id, tab.database)).id, schema),
         [],
       ),
+    values: (schema, table, column) =>
+      cached(
+        valueCache,
+        `${target}\u0000${schema}\u0000${table}\u0000${column}`,
+        async () =>
+          ipc.columnValues((await ensureSession(profile.id, tab.database)).id, schema, table, column),
+        [],
+      ),
   }
 }
 
 /** Forgets what was learned about a connection, as after a refresh. */
 export function forgetSchema(profileId: string) {
-  for (const cache of [columnCache, keyCache]) {
+  for (const cache of [columnCache, keyCache, valueCache] as Map<string, unknown>[]) {
     for (const key of cache.keys()) if (key.startsWith(`${profileId}\u0000`)) cache.delete(key)
   }
 }

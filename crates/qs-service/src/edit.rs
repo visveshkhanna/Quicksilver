@@ -353,6 +353,34 @@ pub(crate) fn needing_confirmation(script: &str, engine: Engine) -> Vec<String> 
         .collect()
 }
 
+/// Rows read to find a column's frequent values: a bounded scan, whatever
+/// the table's size.
+pub const VALUE_SAMPLE_ROWS: u64 = 5000;
+/// Values offered at most.
+pub const MAX_VALUES: u64 = 30;
+
+/// A read-only query for the most frequent non-null values of `column`
+/// among the first [`VALUE_SAMPLE_ROWS`] rows of `table`, as text, most
+/// frequent first. Used to suggest values while a filter is typed.
+pub fn column_values_query(
+    engine: Engine,
+    schema: Option<&str>,
+    table: &str,
+    column: &str,
+) -> String {
+    let dialect = Dialect::for_engine(engine);
+    let table = TableName {
+        schema: schema.map(str::to_owned),
+        name: table.to_owned(),
+    };
+    let name = qs_sql::edit::qualified(&table, dialect);
+    let column = qs_sql::edit::quote_ident(column, dialect);
+    format!(
+        "SELECT v FROM (SELECT CAST({column} AS TEXT) AS v FROM {name} LIMIT {VALUE_SAMPLE_ROWS}) s \
+         WHERE v IS NOT NULL GROUP BY v ORDER BY count(*) DESC, v LIMIT {MAX_VALUES}"
+    )
+}
+
 /// The filter bar's query: everything from the table, with `filter` as its
 /// WHERE (or ORDER BY, LIMIT or OFFSET when it starts with one), checked by
 /// the filter gate before it is shown or run.

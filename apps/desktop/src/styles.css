@@ -38,12 +38,13 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --color-bg: #15171c;
-  --color-panel: #1b1e24;
-  --color-raised: #252931;
-  --color-border: #2f343e;
-  --color-fg: #e4e7ee;
-  --color-muted: #8b93a3;
+  /* Neutral blacks, no blue in them: the accent is the only colour. */
+  --color-bg: #0b0b0c;
+  --color-panel: #111113;
+  --color-raised: #1c1c1f;
+  --color-border: #28282c;
+  --color-fg: #ececef;
+  --color-muted: #8f8f97;
   --color-accent: #6b93ff;
   --color-accent-solid: #3d68e0;
   --color-syntax-keyword: #c792ea;
@@ -53,8 +54,8 @@
   --color-danger: #ff6b6b;
   --color-warning: #f0b450;
   --color-success: #4cc38a;
-  --color-popover: #22262e;
-  --color-overlay: rgb(0 0 0 / 0.55);
+  --color-popover: #161618;
+  --color-overlay: rgb(0 0 0 / 0.65);
 }
 
 html,

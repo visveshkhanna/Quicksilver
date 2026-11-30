@@ -4,6 +4,7 @@ import * as Dialog from '@radix-ui/react-dialog'
 import type { ReactNode } from 'react'
 import type { Color } from '../ipc/store'
 import { COLORS } from '../lib/target'
+import { Icon } from './icons'
 
 /** A dialog: dims the window, traps focus, closes on Escape. */
 export function Modal({
@@ -46,9 +47,22 @@ export function Modal({
             }
           }}
         >
-          <Dialog.Title className={top ? 'sr-only' : 'border-b border-border px-4 py-3 font-semibold'}>
-            {title}
-          </Dialog.Title>
+          {top ? (
+            <Dialog.Title className="sr-only">{title}</Dialog.Title>
+          ) : (
+            <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-popover py-2.5 pr-2.5 pl-4">
+              <Dialog.Title className="m-0 min-w-0 flex-1 truncate text-[13px] font-semibold">
+                {title}
+              </Dialog.Title>
+              <Dialog.Close
+                aria-label="Close"
+                title="Close (Esc)"
+                className="grid size-6 shrink-0 place-items-center rounded text-muted hover:bg-raised hover:text-fg"
+              >
+                <Icon name="close" />
+              </Dialog.Close>
+            </div>
+          )}
           <Dialog.Description className="sr-only">{description ?? title}</Dialog.Description>
           {children}
         </Dialog.Content>

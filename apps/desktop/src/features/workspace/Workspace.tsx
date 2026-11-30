@@ -1,12 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Group, Panel, Separator, useDefaultLayout } from 'react-resizable-panels'
 import { COMMANDS } from '../../app/commands'
-import { EngineBadge } from '../../app/EngineBadge'
 import { Icon, type IconName } from '../../app/icons'
-import { HoldHint, Kbd, shortcutLabel } from '../../app/Kbd'
+import { HoldHint, Kbd } from '../../app/Kbd'
 import { DropItem, DropMenu } from '../../app/menu'
 import { Button } from '../../app/ui'
-import { binding, keysFor } from '../../keymap/keymap'
+import { binding } from '../../keymap/keymap'
 import { COLORS } from '../../lib/target'
 import {
   activateTab,
@@ -16,7 +15,6 @@ import {
   draftSize,
   explainActive,
   newTab,
-  openDialog,
   renameTab,
   runActive,
   setTabCursor,
@@ -26,6 +24,7 @@ import {
 } from '../../state/app'
 import { panelStorage } from '../../state/layoutStorage'
 import { TableDesigner } from '../create/TableDesigner'
+import { FilterEditor } from '../editor/FilterEditor'
 import { SqlEditor } from '../editor/SqlEditor'
 import { schemaSourceFor } from '../editor/schemaSource'
 import { FirstRunWelcome } from '../onboarding/FirstRun'
@@ -296,25 +295,6 @@ function TabBody({ tab }: { tab: Tab }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="@container flex h-9 shrink-0 items-center gap-2 border-b border-border px-2">
-        <button
-          type="button"
-          onClick={() => openDialog({ kind: 'switcher' })}
-          data-tour="database"
-          className="relative flex min-w-[7rem] items-center gap-1.5 rounded border border-border px-2 py-0.5 hover:bg-raised"
-          title={
-            profile
-              ? `${profile.name} / ${tab.database ?? 'default database'}: switch database (${shortcutLabel(keysFor('switch-database', useApp.getState().overrides))})`
-              : `Switch database (${shortcutLabel(keysFor('switch-database', useApp.getState().overrides))})`
-          }
-        >
-          {profile && (
-            <EngineBadge engine={profile.engine} color={profile.color ? COLORS[profile.color] : null} />
-          )}
-          <span className="min-w-0 truncate">
-            {profile ? `${profile.name} / ${tab.database ?? 'default database'}` : 'Choose a database…'}
-          </span>
-          <HoldHint id="switch-database" />
-        </button>
         {profile?.mode === 'readOnly' && (
           <span className="shrink-0 rounded bg-raised px-1.5 py-0.5 text-[11px] font-semibold whitespace-nowrap text-muted @max-[480px]:hidden">
             READ-ONLY
@@ -388,38 +368,29 @@ function TabBody({ tab }: { tab: Tab }) {
 /** On a table's tab: a WHERE clause (or ORDER BY …) that rewrites the query and runs it. */
 function FilterBar({ tab }: { tab: Tab }) {
   const [text, setText] = useState(tab.filter)
+  const engine = useApp((s) => s.profiles.find((p) => p.id === tab.profileId)?.engine ?? null)
+  const schema = useCallback(() => schemaSourceFor(tab), [tab])
+  useEffect(() => setText(tab.filter), [tab.filter])
+  if (!tab.table) return null
   return (
-    <form
-      className="flex h-9 shrink-0 items-center border-b border-border px-2"
-      onSubmit={(e) => {
-        e.preventDefault()
-        void applyFilter(text)
-      }}
-    >
+    <div className="flex h-9 shrink-0 items-center border-b border-border px-2">
       <label
         htmlFor={`filter-${tab.id}`}
         className="flex h-6 shrink-0 items-center rounded-l border border-r-0 border-border bg-raised px-2 font-mono text-[11px] font-semibold text-muted"
       >
         WHERE
       </label>
-      <input
+      <FilterEditor
+        key={tab.id}
         id={`filter-${tab.id}`}
-        aria-label="Filter rows"
         value={text}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape' && text !== '') {
-            e.preventDefault()
-            setText('')
-            void applyFilter('')
-          }
-        }}
-        placeholder="a condition, or ORDER BY …  (Enter runs it, Esc clears)"
-        spellCheck={false}
-        autoCapitalize="off"
-        autoCorrect="off"
-        className="h-6 min-w-0 flex-1 rounded-r border border-border bg-bg px-2 font-mono text-[12px] outline-none focus:border-accent"
+        engine={engine}
+        table={tab.table}
+        schema={schema}
+        onChange={setText}
+        onSubmit={(value) => void applyFilter(value)}
+        onClear={() => void applyFilter('')}
       />
-    </form>
+    </div>
   )
 }

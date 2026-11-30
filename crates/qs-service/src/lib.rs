@@ -29,7 +29,7 @@ pub use qs_io::rows::Format as CopyFormat;
 use serde::Serialize;
 
 pub use crate::create::CreateObject;
-pub use crate::edit::{CellValue, EditTarget, RowEdit, filter_query};
+pub use crate::edit::{CellValue, EditTarget, RowEdit, column_values_query, filter_query};
 use crate::store::ResultStore;
 pub use crate::store::{SortDirection, SpillPolicy};
 
@@ -601,6 +601,57 @@ impl Service {
         let _running = session.running.lock().await;
         edit::apply(&session.connection, &statements).await?;
         Ok(statements)
+    }
+
+    /// The most frequent values of `column` in the first rows of `table`, as
+    /// text, for suggesting values in a filter. Gives up quietly (no values)
+    /// after a couple of seconds, or when the query fails.
+    pub async fn column_values(
+        &self,
+        session_id: SessionId,
+        schema: Option<&str>,
+        table: &str,
+        column: &str,
+    ) -> Result<Vec<String>> {
+        let session = self.session(session_id)?;
+        let sql = column_values_query(session.config.engine, schema, table, column);
+        let results: std::sync::Mutex<Vec<ResultId>> = std::sync::Mutex::new(Vec::new());
+        let cancel = CancellationToken::new();
+        let run = self.run(
+            session_id,
+            &sql,
+            ExecuteOptions {
+                row_cap: Some(edit::MAX_VALUES),
+            },
+            &cancel,
+            |event| {
+                if let RunEvent::ResultStarted { result_id, .. } = event {
+                    results
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .push(result_id);
+                }
+            },
+        );
+        let finished = tokio::time::timeout(std::time::Duration::from_secs(2), run).await;
+        if finished.is_err() {
+            cancel.cancel();
+        }
+        let ids = results.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        let mut values = Vec::new();
+        for id in ids {
+            if finished.is_ok()
+                && let Ok(store) = self.result(id)
+            {
+                let _ = store.rows(0, edit::MAX_VALUES, &[0], |row| {
+                    if let Some(v) = row.get(0) {
+                        values.push(v.to_owned());
+                    }
+                });
+            }
+            self.close_result(id);
+        }
+        Ok(values)
     }
 
     /// Displayed rows `offset .. offset + count` of a result, restricted to

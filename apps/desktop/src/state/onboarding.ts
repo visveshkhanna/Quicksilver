@@ -89,7 +89,7 @@ export const TOUR: TourStep[] = [
   {
     anchor: 'database',
     title: 'Every tab has its database',
-    body: 'This is where the tab runs. {switch-database} switches it, from any connection; Mod+Enter in the switcher opens a new tab instead.',
+    body: 'The title bar shows where the front tab runs. {switch-database} switches it, from any connection; Mod+Enter in the switcher opens a new tab instead.',
   },
   {
     anchor: 'editor',

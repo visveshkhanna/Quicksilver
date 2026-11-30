@@ -189,6 +189,7 @@ pub fn run() {
             agents::agent_forget,
             log_ui_error,
             commands::connect,
+            commands::column_values,
             commands::disconnect,
             commands::run,
             commands::cancel_run,

@@ -60,6 +60,16 @@ export function agentForget(id: string): Promise<McpStatus> {
   return invoke('agent_forget', { id })
 }
 
+/** The most frequent values of a column, from its first rows, as text. */
+export function columnValues(
+  session: number,
+  schema: string | null,
+  table: string,
+  column: string,
+): Promise<string[]> {
+  return invoke('column_values', { session, schema, table, column })
+}
+
 /** Opens one of the project's pages in the browser. */
 export function openLink(which: 'repo' | 'releases' | 'issues' | 'license'): Promise<void> {
   return invoke('open_link', { which })

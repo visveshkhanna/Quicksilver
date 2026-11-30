@@ -3,13 +3,15 @@ title: Running queries
 description: Write SQL in the editor, run one statement or a whole script, cancel, explain and format.
 ---
 
-Each query tab is bound to a connection and a database, shown in the toolbar above the editor. Click it, or press `Mod+K`, to point the tab somewhere else. See [Finding things](/docs/guides/finding-things).
+Each query tab is bound to a connection and a database, shown in the title bar for the front tab. Press `Mod+K`, or click **Switch database** in the title bar, to point the tab somewhere else. See [Finding things](/docs/guides/finding-things).
 
 ## The editor
 
 The editor is CodeMirror with SQL highlighting for the tab's engine.
 
 - **Completion knows the schema.** It offers columns after `alias.`, tables after `FROM` and `JOIN`, and whole `JOIN … ON` conditions built from foreign keys.
+- **Completion knows SQL.** Keywords come where they fit: statements at the start (`SELECT`, `INSERT INTO`, `UPDATE`, `DELETE FROM`, `WITH` …), then the clauses that may follow the one you are in: `FROM` after `SELECT`, `WHERE` and the joins after `FROM`, `SET` after `UPDATE`, `VALUES` after `INSERT INTO`, `HAVING` after `GROUP BY`, `DESC` after `ORDER BY`, `OFFSET` after `LIMIT`. Right after a name the keywords lead; where a name belongs, the columns do. Each dialect adds its own (`ILIKE` and `ON CONFLICT` on PostgreSQL, `RETURNING` on PostgreSQL and SQLite, `PRAGMA` on SQLite). Keywords complete even before the tab has a database.
+- **Completion knows conditions.** In a `WHERE`, `AND`, `OR`, `ON` or `HAVING`, a space after a column opens the operators its type allows: comparisons and `BETWEEN` for numbers and dates, `ILIKE '%…%'` and `LIKE '…%'` for text, `IS TRUE` for booleans, `->>` and `@>` for JSON, `@>` and `&&` for arrays, and `IS NULL` first for a column that allows it. After the operator come values that fit: the column's most frequent values (read from its first 5,000 rows, at most once a session), `TRUE` and `FALSE`, and dates such as `now() - interval '7 days'`. After a whole condition: `AND`, `OR`, `ORDER BY`, `LIMIT`.
 - `Mod+F` finds in the editor and `Mod+/` comments lines.
 - `Mod+J` moves focus between the editor and the results grid.
 
@@ -70,9 +72,9 @@ Press `Mod+Shift+F` to format the selection, or everything when nothing is selec
 
 ## Tables and the WHERE bar
 
-Opening a table or view from the navigator or `Mod+P` opens a tab with its rows already shown. If a tab for it is open, Quicksilver goes back to that one.
+Opening a table or view from the navigator or `Mod+P` opens a tab with its rows already shown. If a tab for it is open, Quicksilver goes back to that one. The tab belongs to its table, so it has no database picker of its own.
 
-A table's tab has a **WHERE** bar above the editor. Type a condition and press Enter: the query is built in Rust, checked, written into the editor where you can read it, and run. The bar also takes a clause of its own, starting with `ORDER BY`, `LIMIT` or `OFFSET`. Esc clears the filter and runs the plain query again.
+A table's tab has a **WHERE** bar above the editor, with the same completion: focus it and the table's columns are listed, with their types. Type a condition and press Enter (Enter runs it unless you picked a suggestion with the arrow keys): the query is built in Rust, checked, written into the editor where you can read it, and run. The bar also takes a clause of its own, starting with `ORDER BY`, `LIMIT` or `OFFSET`. Esc clears the filter and runs the plain query again.
 
 ```sql
 country = 'DE' AND created_at > now() - interval '30 days'

@@ -925,3 +925,36 @@ fn engine_descriptions_are_exported_for_the_ui() -> Result<()> {
     std::fs::write(&path, format!("{json}\n")).map_err(|e| Error::internal(e.to_string()))?;
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_columns_frequent_values_come_most_frequent_first() {
+    let service = Service::new();
+    let session = service.connect(&memory()).await.expect("connects");
+    service
+        .run(
+            session.id,
+            "CREATE TABLE \"order items\" (status TEXT, qty INTEGER);
+             INSERT INTO \"order items\" VALUES ('paid', 1), ('paid', 2), ('refunded', 2), (NULL, 3), ('paid', 2);",
+            ExecuteOptions { row_cap: Some(0) },
+            &CancellationToken::new(),
+            |_| {},
+        )
+        .await
+        .expect("seeds");
+    let values = service
+        .column_values(session.id, None, "order items", "status")
+        .await
+        .expect("values");
+    assert_eq!(values, ["paid", "refunded"]);
+    let numbers = service
+        .column_values(session.id, None, "order items", "qty")
+        .await
+        .expect("values");
+    assert_eq!(numbers, ["2", "1", "3"]);
+    // A table that is not there gives no values, not an error.
+    let none = service
+        .column_values(session.id, None, "gone", "status")
+        .await
+        .expect("no values");
+    assert!(none.is_empty());
+}

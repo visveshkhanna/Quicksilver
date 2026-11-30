@@ -112,6 +112,19 @@ describe('connections', () => {
   })
 })
 
+describe('dialogs', () => {
+  it('close with the cross in their header', async () => {
+    const { user } = await start()
+    await user.keyboard('{Control>}{Shift>}p{/Shift}{/Control}')
+    await user.keyboard('About Quicksilver')
+    await user.keyboard('{Enter}')
+    const about = await screen.findByRole('dialog', { name: 'About Quicksilver' })
+    act(() => within(about).getByRole('button', { name: 'Close' }).focus())
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'About Quicksilver' })).toBeNull())
+  })
+})
+
 describe('deleting a connection', () => {
   it('says what goes with it, then closes its tabs and forgets its favourites and history', async () => {
     const { user, backend } = await start({ profiles: [pg, profile('other', 'other-pg')], catalog })

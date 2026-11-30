@@ -230,17 +230,23 @@ describe('table tabs', () => {
     await user.type(await screen.findByRole('combobox', { name: 'Go to object' }), 'orders')
     await user.keyboard('{Enter}')
     const filter = await screen.findByRole('textbox', { name: 'Filter rows' })
+    // A table's tab belongs to its table: no database to choose.
+    expect(screen.queryByTitle(/switch database/)).toBeNull()
     // Focus rather than click: jsdom has no layout, so the panel separator's
     // hit test would take the click.
     act(() => filter.focus())
-    await user.keyboard('id > 1{Enter}')
+    // Pasted: jsdom drops keys typed while the completion list re-renders.
+    await user.paste('id > 1')
+    await user.keyboard('{Enter}')
     const expected = 'SELECT * FROM "sales"."orders" WHERE id > 1;\n'
     await waitFor(() => expect(backend.called('run').at(-1)?.args.script).toBe(expected))
     expect(tab().sql).toBe(expected)
     expect(editorText()).toBe(expected.trimEnd())
 
     act(() => filter.focus())
-    await user.keyboard('{Control>}a{/Control}{Backspace}order by id desc{Enter}')
+    await user.keyboard('{Control>}a{/Control}{Backspace}')
+    await user.paste('order by id desc')
+    await user.keyboard('{Enter}')
     await waitFor(() =>
       expect(backend.called('run').at(-1)?.args.script).toBe(
         'SELECT * FROM "sales"."orders" order by id desc;\n',

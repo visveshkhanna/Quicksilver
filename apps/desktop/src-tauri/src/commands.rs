@@ -168,6 +168,21 @@ pub async fn filter_query(
     qs_service::filter_query(engine, schema.as_deref(), &table, &filter)
 }
 
+/// The most frequent values of a column (from its first rows), for
+/// suggesting values while a condition is typed.
+#[tauri::command]
+pub async fn column_values(
+    service: State<'_, Service>,
+    session: SessionId,
+    schema: Option<String>,
+    table: String,
+    column: String,
+) -> Result<Vec<String>> {
+    service
+        .column_values(session, schema.as_deref(), &table, &column)
+        .await
+}
+
 /// Frees a result.
 #[tauri::command]
 pub async fn close_result(service: State<'_, Service>, result: ResultId) -> Result<()> {

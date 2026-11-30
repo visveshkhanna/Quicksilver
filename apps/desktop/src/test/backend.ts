@@ -396,6 +396,8 @@ export function fakeBackend({
         }
       case 'open_link':
         return null
+      case 'column_values':
+        return args.column === 'status' ? ['paid', 'refunded'] : []
       case 'agent_answer':
         return null
       case 'statement_at': {
