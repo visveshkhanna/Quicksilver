@@ -69,7 +69,8 @@ struct Pool {
     engine: Engine,
     idle: Mutex<Vec<Connection>>,
     rows: AtomicU64,
-    /// Every scan sent, newest last, for EXPLAIN and the run's summary.
+    /// Every scan planned this run, in order, for EXPLAIN and the run's
+    /// summary.
     sent: Mutex<Vec<String>>,
 }
 
@@ -194,12 +195,16 @@ impl Federation {
         cancel: &CancellationToken,
     ) -> Result<Vec<SourceRead>> {
         let _running = self.running.lock().await;
+        self.forget_reads();
+        self.stream(sql, sink, cancel).await?;
+        Ok(self.reads())
+    }
+
+    fn forget_reads(&self) {
         for pool in &self.pools {
             pool.rows.store(0, Ordering::Relaxed);
             pool.sent.lock().unwrap_or_else(|e| e.into_inner()).clear();
         }
-        self.stream(sql, sink, cancel).await?;
-        Ok(self.reads())
     }
 
     async fn stream(
@@ -266,19 +271,37 @@ impl Federation {
         Ok(())
     }
 
-    /// The plan for `sql`, with the scan each source would receive.
-    pub async fn explain(&self, sql: &str) -> Result<String> {
+    /// The plan for `sql` without running it: the query engine's physical
+    /// plan as text, and the statements each source would be sent.
+    pub async fn explain(&self, sql: &str) -> Result<(String, Vec<SourceRead>)> {
+        let _running = self.running.lock().await;
+        self.forget_reads();
         let frame = self
             .context
             .sql_with_options(&format!("EXPLAIN {sql}"), read_only())
             .await
             .map_err(query_error)?;
         let batches = frame.collect().await.map_err(query_error)?;
-        Ok(
-            datafusion::arrow::util::pretty::pretty_format_batches(&batches)
-                .map_err(|e| Error::query(e.to_string()))?
-                .to_string(),
-        )
+        let mut plan = String::new();
+        for batch in &batches {
+            let (Some(kinds), Some(plans)) = (
+                batch.column_by_name("plan_type"),
+                batch.column_by_name("plan"),
+            ) else {
+                continue;
+            };
+            let options = FormatOptions::new();
+            let kinds = ArrayFormatter::try_new(kinds.as_ref(), &options)
+                .map_err(|e| Error::query(e.to_string()))?;
+            let plans = ArrayFormatter::try_new(plans.as_ref(), &options)
+                .map_err(|e| Error::query(e.to_string()))?;
+            for row in 0..batch.num_rows() {
+                if kinds.value(row).to_string() == "physical_plan" {
+                    plan.push_str(&plans.value(row).to_string());
+                }
+            }
+        }
+        Ok((plan, self.reads()))
     }
 
     fn reads(&self) -> Vec<SourceRead> {
@@ -679,6 +702,13 @@ impl TableProvider for SourceTable {
         let names: Vec<String> = self.columns.iter().map(|c| c.name.clone()).collect();
         check_scan(&sql, self.pool.dialect(), &self.table, &names)
             .map_err(|r| external(Error::query(format!("refused scan {sql}: {r}"))))?;
+        // Recorded when planned, so EXPLAIN can say what each source would
+        // be sent.
+        self.pool
+            .sent
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(sql.clone());
         let schema = Arc::new(self.schema.project(&indices)?);
         let partition = Arc::new(ScanStream {
             pool: self.pool.clone(),
@@ -725,10 +755,6 @@ impl PartitionStream for ScanStream {
         let sql = self.sql.clone();
         let schema = self.schema.clone();
         let columns = self.columns.clone();
-        pool.sent
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .push(sql.clone());
         tokio::spawn(async move {
             let connection = match pool.take().await {
                 Ok(c) => c,

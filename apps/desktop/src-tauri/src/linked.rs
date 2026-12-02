@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use qs_core::Error;
-use qs_service::linked::{LinkedId, LinkedInfo, source};
+use qs_service::linked::{LinkedId, LinkedInfo, LinkedPlan, source};
 use qs_service::saved::{self, HistoryRecorder};
 use qs_service::{RunEvent, RunId, Service};
 use qs_store::{LinkedSource, Store};
@@ -49,13 +49,13 @@ pub async fn run_linked(
     })
 }
 
-/// DataFusion's plan for a linked query.
+/// A linked query's plan, and what each source would be sent.
 #[tauri::command]
 pub async fn explain_linked(
     service: State<'_, Service>,
     id: LinkedId,
     sql: String,
-) -> Result<String> {
+) -> Result<LinkedPlan> {
     service.explain_linked(id, &sql).await
 }
 

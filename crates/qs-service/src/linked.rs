@@ -57,6 +57,17 @@ pub struct SourceRead {
     pub statements: Vec<String>,
 }
 
+/// A linked query's plan.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq, ts_rs::TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkedPlan {
+    /// The query engine's physical plan, as text.
+    pub plan: String,
+    /// What each source would be sent (its `rows` are 0: nothing ran).
+    pub sources: Vec<SourceRead>,
+}
+
 impl From<Read> for SourceRead {
     fn from(read: Read) -> Self {
         SourceRead {
@@ -201,9 +212,13 @@ impl Service {
         }
     }
 
-    /// DataFusion's plan for a linked query, as text.
-    pub async fn explain_linked(&self, id: LinkedId, sql: &str) -> Result<String> {
-        self.linked(id)?.explain(sql).await
+    /// A linked query's plan, without running it.
+    pub async fn explain_linked(&self, id: LinkedId, sql: &str) -> Result<LinkedPlan> {
+        let (plan, sources) = self.linked(id)?.explain(sql).await?;
+        Ok(LinkedPlan {
+            plan,
+            sources: sources.into_iter().map(SourceRead::from).collect(),
+        })
     }
 }
 
