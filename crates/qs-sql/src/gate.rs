@@ -36,7 +36,7 @@ impl std::fmt::Display for Refused {
 
 impl std::error::Error for Refused {}
 
-fn refuse<T>(why: impl Into<String>) -> Result<T, Refused> {
+pub(crate) fn refuse<T>(why: impl Into<String>) -> Result<T, Refused> {
     Err(Refused(why.into()))
 }
 
@@ -63,7 +63,7 @@ pub struct EditShape<'a> {
     pub key: &'a [String],
 }
 
-fn parse_one(sql: &str, dialect: Dialect) -> Result<Ast, Refused> {
+pub(crate) fn parse_one(sql: &str, dialect: Dialect) -> Result<Ast, Refused> {
     let statements = Parser::parse_sql(parser_dialect(dialect).as_ref(), sql)
         .map_err(|err| Refused(format!("the statement does not parse: {err}")))?;
     match <[Ast; 1]>::try_from(statements) {
@@ -98,7 +98,7 @@ fn is_table(name: &ObjectName, table: &TableName, dialect: Dialect) -> Result<()
     }
 }
 
-fn single_table(
+pub(crate) fn single_table(
     from: &[TableWithJoins],
     table: &TableName,
     dialect: Dialect,
@@ -125,7 +125,7 @@ fn single_table(
 }
 
 /// A column reference: a bare identifier.
-fn column(expr: &Expr) -> Result<&str, Refused> {
+pub(crate) fn column(expr: &Expr) -> Result<&str, Refused> {
     match expr {
         Expr::Identifier(ident) => Ok(ident.value.as_str()),
         _ => refuse("only plain column names are allowed"),

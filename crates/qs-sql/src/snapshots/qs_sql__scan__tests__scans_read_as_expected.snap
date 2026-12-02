@@ -1,0 +1,7 @@
+---
+source: crates/qs-sql/src/scan.rs
+expression: "sql.join(\"\\n\")"
+---
+SELECT "id", "sku" FROM "sales"."Order ""Items"""
+SELECT 1 FROM "sales"."Order ""Items"""
+SELECT "id", "sku" FROM "sales"."Order ""Items""" WHERE ("price" >= '-9.5') AND (("note" IS NOT NULL) OR (NOT ("sku" NOT IN ('a''b', 'c')))) AND (1 = 1) AND (1 = 0) LIMIT 10
