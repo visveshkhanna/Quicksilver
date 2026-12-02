@@ -64,9 +64,33 @@ describe('tablesInScope', () => {
 
 describe('wantAt', () => {
   it('completes a member after an alias, even half typed', () => {
-    expect(at('select o.| from orders o').want).toEqual({ kind: 'member', qualifier: 'o', from: 9 })
-    expect(at('select o.ac| from orders o').want).toEqual({ kind: 'member', qualifier: 'o', from: 9 })
+    expect(at('select o.| from orders o').want).toEqual({
+      kind: 'member',
+      qualifier: 'o',
+      path: ['o'],
+      from: 9,
+    })
+    expect(at('select o.ac| from orders o').want).toEqual({
+      kind: 'member',
+      qualifier: 'o',
+      path: ['o'],
+      from: 9,
+    })
     expect(at('select "My T".| from "My T"').want).toMatchObject({ kind: 'member', qualifier: 'My T' })
+  })
+
+  it('keeps the whole path before the dot, for a linked query', () => {
+    expect(at('select * from prod.sales.|').want).toMatchObject({
+      kind: 'member',
+      qualifier: 'sales',
+      path: ['prod', 'sales'],
+    })
+    expect(at('select * from prod.sales.accounts a|').scope[0]).toMatchObject({
+      catalog: 'prod',
+      schema: 'sales',
+      name: 'accounts',
+      alias: 'a',
+    })
   })
 
   it('wants a table after FROM, JOIN and a comma in a FROM list', () => {

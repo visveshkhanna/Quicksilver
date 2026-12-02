@@ -10,6 +10,9 @@ import type {
   EditTarget,
   Engine,
   ForeignKey,
+  LinkedInfo,
+  LinkedPlan,
+  LinkedSource,
   McpStatus,
   ObjectKind,
   Plan,
@@ -132,6 +135,38 @@ export function run(
     confirmed: context.confirmed ?? false,
     onEvent: channel,
   })
+}
+
+/**
+ * Opens read-only connections to a linked query's sources, kept open for
+ * `runLinked` until `closeLinked`.
+ */
+export function openLinked(sources: LinkedSource[]): Promise<LinkedInfo> {
+  return invoke('open_linked', { sources })
+}
+
+/**
+ * Starts a linked query, keeping at most `rowCap` rows; `onEvent` receives
+ * every `RunEvent`. Resolves to the run id.
+ */
+export function runLinked(
+  id: number,
+  sql: string,
+  rowCap: number | null,
+  onEvent: (event: RunEvent) => void,
+): Promise<number> {
+  const channel = new Channel<RunEvent>()
+  channel.onmessage = onEvent
+  return invoke('run_linked', { id, sql, rowCap, onEvent: channel })
+}
+
+/** A linked query's plan, and the statements each source would be sent. */
+export function explainLinked(id: number, sql: string): Promise<LinkedPlan> {
+  return invoke('explain_linked', { id, sql })
+}
+
+export function closeLinked(id: number): Promise<void> {
+  return invoke('close_linked', { id })
 }
 
 export function cancelRun(run: number): Promise<void> {

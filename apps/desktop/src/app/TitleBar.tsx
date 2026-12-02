@@ -76,7 +76,16 @@ export function TitleBar() {
       <PanelToggle panel="navigator" side="Left" />
       <span className="font-semibold">Quicksilver</span>
       <nav aria-label="Current target" className="flex min-w-0 items-center gap-1.5 text-muted">
-        {profile ? (
+        {tab?.linked ? (
+          <span className="flex min-w-0 items-center gap-1.5">
+            <Icon name="link" className="size-3 text-accent" />
+            <span className="truncate text-fg">
+              {tab.linked.length === 0
+                ? 'Linked query, no sources yet'
+                : tab.linked.map((l) => l.alias).join(' + ')}
+            </span>
+          </span>
+        ) : profile ? (
           <>
             {profile.color && <ColorDot color={profile.color} />}
             <span className="truncate text-fg">{profile.name}</span>

@@ -32,8 +32,14 @@ function cached<T>(
   return found
 }
 
-/** The schema source for `tab`'s target, or `null` when it has none. */
-export function schemaSourceFor(tab: Pick<Tab, 'profileId' | 'database'>): SchemaSource | null {
+/**
+ * The schema source for `tab`'s target, or `null` when it has none. A linked
+ * query's knows every source's tables, as `alias.schema.table`.
+ */
+export function schemaSourceFor(
+  tab: Pick<Tab, 'profileId' | 'database'> & { linked?: Tab['linked'] },
+): SchemaSource | null {
+  if (tab.linked) return linkedSource(tab.linked)
   const profile = profileById(tab.profileId)
   if (!profile) return null
   const target = `${profile.id}\u0000${tab.database ?? profile.database ?? ''}`
@@ -76,6 +82,27 @@ export function schemaSourceFor(tab: Pick<Tab, 'profileId' | 'database'>): Schem
           ipc.columnValues((await ensureSession(profile.id, tab.database)).id, schema, table, column),
         [],
       ),
+  }
+}
+
+/** Completion across a linked query's sources, each a catalog named by its alias. */
+function linkedSource(linked: NonNullable<Tab['linked']>): SchemaSource {
+  const sources = new Map(
+    linked.map((l) => [l.alias, schemaSourceFor({ profileId: l.profileId, database: l.database })] as const),
+  )
+  const of = (catalog: string | undefined) => (catalog === undefined ? undefined : sources.get(catalog))
+  return {
+    // Every table is written in full, so no schema is the default.
+    defaultSchema: '\u0000',
+    dialect: 'postgres',
+    tables: () =>
+      [...sources].flatMap(([alias, source]) =>
+        (source?.tables() ?? []).map((t) => ({ ...t, catalog: alias })),
+      ),
+    columns: async (schema, table, catalog) => (await of(catalog)?.columns(schema, table)) ?? [],
+    foreignKeys: async (schema, catalog) => (await of(catalog)?.foreignKeys(schema)) ?? [],
+    values: async (schema, table, column, catalog) =>
+      (await of(catalog)?.values(schema, table, column)) ?? [],
   }
 }
 

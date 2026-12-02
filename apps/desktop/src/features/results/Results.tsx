@@ -1,6 +1,6 @@
 import { Kbd } from '../../app/Kbd'
 import { Button } from '../../app/ui'
-import type { Engine } from '../../ipc/types'
+import type { Engine, SourceRead } from '../../ipc/types'
 import { copyText } from '../../lib/clipboard'
 import { qualifiedName } from '../../lib/engines'
 import { formatMs } from '../../lib/target'
@@ -86,6 +86,7 @@ function RunSummary({ run }: { run: RunState }) {
   return (
     <span role="status" className="ml-auto flex items-center gap-2 pr-1 text-muted">
       {run.status === 'running' && <span className="text-accent">Running…</span>}
+      {run.sources && <SourcesRead sources={run.sources} />}
       {parts.join(' · ')}
       {outcome?.capped && run.rowCap !== null && (
         <span className="flex items-center gap-1.5 rounded bg-warning/15 px-1.5 text-fg">
@@ -99,6 +100,26 @@ function RunSummary({ run }: { run: RunState }) {
           </button>
         </span>
       )}
+    </span>
+  )
+}
+
+/** What a linked query read from each source; each one's statements on hover. */
+function SourcesRead({ sources }: { sources: SourceRead[] }) {
+  const read = sources.filter((s) => s.statements.length > 0)
+  if (read.length === 0) return null
+  return (
+    <span className="flex items-center gap-1 border-r border-border pr-2">
+      Read
+      {read.map((s) => (
+        <span
+          key={s.alias}
+          title={s.statements.map((q) => `${q};`).join('\n')}
+          className="cursor-help rounded bg-raised px-1 font-mono text-[11px] text-fg"
+        >
+          {s.alias} {s.rows.toLocaleString()}
+        </span>
+      ))}
     </span>
   )
 }

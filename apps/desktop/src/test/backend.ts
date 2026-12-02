@@ -186,6 +186,8 @@ export function fakeBackend({
   const dead = new Set<number>()
   let nextId = 100
   const results = new Map<number, Result>()
+  /** Open linked queries: their sources' aliases. */
+  const linked = new Map<number, string[]>()
   const sendTo = (channel: unknown) => {
     const id = (channel as { id: number }).id
     let index = 0
@@ -472,6 +474,85 @@ export function fakeBackend({
               capped: many && cap !== null,
               elapsedMs: 3,
             },
+          })
+          send({ event: 'finished', elapsedMs: 4 })
+        }, 0)
+        return runId
+      }
+      case 'open_linked': {
+        const sources = args.sources as { profileId: string; database: string | null; alias: string }[]
+        const missing = sources.find((l) => !profiles.some((p) => p.id === l.profileId))
+        if (missing) throw { kind: 'config', message: `no saved connection for ${missing.alias}` }
+        const id = nextId++
+        linked.set(
+          id,
+          sources.map((l) => l.alias),
+        )
+        return {
+          id,
+          sources: sources.map((l) => ({
+            alias: l.alias,
+            engine: profiles.find((p) => p.id === l.profileId)?.engine ?? 'postgres',
+            database: l.database,
+          })),
+        }
+      }
+      case 'close_linked':
+        linked.delete(args.id as number)
+        return null
+      case 'explain_linked': {
+        const aliases = linked.get(args.id as number) ?? []
+        return {
+          plan: 'HashJoinExec: mode=CollectLeft\n  StreamingTableExec\n  StreamingTableExec',
+          sources: aliases.map((alias, i) => ({
+            alias,
+            rows: 0,
+            statements: i === 0 ? ['SELECT "id", "name" FROM "public"."people"'] : [],
+          })),
+        }
+      }
+      case 'run_linked': {
+        const send = sendTo(args.onEvent)
+        const aliases = linked.get(args.id as number)
+        if (!aliases)
+          throw { kind: 'config', message: "the linked query's sources are closed; open them again" }
+        const sql = args.sql as string
+        history.push({
+          id: history.length + 1,
+          profileId: null,
+          database: null,
+          sql,
+          startedMs: Date.now(),
+          elapsedMs: 2,
+          rows: 1,
+          error: null,
+          runs: 1,
+          source: null,
+        })
+        const runId = nextId++
+        setTimeout(() => {
+          send({ event: 'statementStarted', index: 0, span: { start: 0, end: sql.length } })
+          const resultId = nextId++
+          results.set(resultId, {
+            columns: PEOPLE.columns,
+            rows: PEOPLE.rows,
+            order: PEOPLE.rows.map((_, i) => i),
+            script: sql,
+          })
+          send({ event: 'resultStarted', index: 0, resultId, columns: PEOPLE.columns })
+          send({
+            event: 'statementFinished',
+            index: 0,
+            resultId,
+            outcome: { rowsReturned: PEOPLE.rows.length, rowsAffected: null, capped: false, elapsedMs: 3 },
+          })
+          send({
+            event: 'sourcesRead',
+            sources: aliases.map((alias, i) => ({
+              alias,
+              rows: i === 0 ? 1204 : 48,
+              statements: [`SELECT "id" FROM "public"."${alias}_table"`],
+            })),
           })
           send({ event: 'finished', elapsedMs: 4 })
         }, 0)

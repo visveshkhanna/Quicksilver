@@ -18,11 +18,17 @@ import type {
   CreateObject,
   DbObject,
   EditTarget,
+  Engine,
+  LinkedInfo,
+  LinkedPlan,
+  LinkedSource,
   Plan,
   QsError,
   RowEdit,
+  RunEvent,
   SessionInfo,
   SortDirection,
+  SourceRead,
   StatementOutcome,
   TableDesign,
 } from '../ipc/types'
@@ -87,12 +93,16 @@ export type RunState = {
   errorIndex: number | null
   /** Where in the editor the error points, when the server said. */
   errorAt: number | null
+  /** A linked query's reads: what each source was sent and returned. */
+  sources: SourceRead[] | null
 }
 
 export type PlanState =
   | { status: 'loading'; sql: string }
   | { status: 'ready'; sql: string; plan: Plan }
   | { status: 'failed'; sql: string; error: string }
+  /** A linked query's plan: the query engine's, and what each source would be sent. */
+  | { status: 'linked'; sql: string; plan: LinkedPlan }
 
 /** A table a tab was opened on, for the filter bar. */
 export type TableSource = { schema: string | null; name: string }
@@ -116,6 +126,11 @@ export type Tab = {
   designer: Designer | null
   /** Set on an AI agent's tab: the agent whose queries it shows, live. */
   agent: string | null
+  /**
+   * Set on a linked query's tab: the connections it reads, each under an
+   * alias (`alias.schema.table`). Its `profileId` and `database` are unused.
+   */
+  linked: LinkedSource[] | null
 }
 
 /** A table being designed, and whether it was created. */
@@ -131,6 +146,8 @@ export type Designer = {
 export type Dialog =
   | null
   | { kind: 'switcher' }
+  /** Adds a source to linked query tab `tabId`. */
+  | { kind: 'addSource'; tabId: string }
   | { kind: 'goto' }
   | { kind: 'palette' }
   | { kind: 'shortcuts' }
@@ -350,6 +367,7 @@ export async function boot() {
     database: b.database,
     sql: b.sql,
     cursor: b.cursor,
+    linked: b.linked?.filter((l) => profiles.some((p) => p.id === l.profileId)) ?? null,
   }))
   set({
     ready: true,
@@ -605,6 +623,12 @@ export async function deleteProfile(id: string) {
   await disconnectProfile(id)
   await saved.deleteProfile(id)
   for (const tab of get().tabs.filter((t) => t.profileId === id)) closeNow(tab.id)
+  for (const tab of get().tabs.filter((t) => t.linked?.some((l) => l.profileId === id))) {
+    setLinked(
+      tab.id,
+      (tab.linked ?? []).filter((l) => l.profileId !== id),
+    )
+  }
   set((s) => ({
     profiles: s.profiles.filter((p) => p.id !== id),
     catalog: s.catalog.filter((c) => c.profileId !== id),
@@ -885,6 +909,7 @@ const blankTab: Omit<Tab, 'id' | 'title'> = {
   draft: null,
   designer: null,
   agent: null,
+  linked: null,
 }
 
 export function activeTab(state: State = get()): Tab | undefined {
@@ -909,6 +934,7 @@ function persistTab(tab: Tab, now = false) {
         sql: current.sql,
         cursor: current.cursor,
         position,
+        linked: current.linked,
       })
       .catch((err) => say(`Could not save the tab: ${errorText(err)}`, true))
   }
@@ -1104,6 +1130,7 @@ function closeNow(id: string) {
   runTokens.delete(tab.id)
   if (tab.run?.status === 'running' && tab.run.runId !== null) void ipc.cancelRun(tab.run.runId)
   freeResults(tab)
+  forgetLinked(tab.id)
   forgetRowSelection()
   forgetEditor(tab.id)
   clearTimeout(saveTimers.get(tab.id)?.timer)
@@ -1139,10 +1166,14 @@ export function renameTab(id: string, title: string) {
 }
 
 export function setTabText(id: string, sql: string, cursor: number) {
-  updateTab(id, { sql, cursor })
-  // The editor drops an error's underline once the text changes; forget it
-  // too, or it would come back at the old place when the editor remounts.
-  updateTab(id, (t) => (t.run?.errorAt != null ? { run: { ...t.run, errorAt: null } } : {}))
+  // One update per keystroke. The editor drops an error's underline once the
+  // text changes; forget it too, or it would come back at the old place when
+  // the editor remounts.
+  updateTab(id, (t) => ({
+    sql,
+    cursor,
+    ...(t.run?.errorAt != null ? { run: { ...t.run, errorAt: null } } : {}),
+  }))
   const tab = get().tabs.find((t) => t.id === id)
   if (tab) persistTab(tab)
 }
@@ -1266,6 +1297,7 @@ export async function showAgentActivity(activity: AgentActivity) {
         : null,
       errorIndex: null,
       errorAt: null,
+      sources: null,
     },
   })
   persistTab({ ...current, sql }, false)
@@ -1300,16 +1332,25 @@ export function byteToUtf16(text: string, byte: number): number {
   return i
 }
 
+/**
+ * The SQL dialect a tab's text is split by: its connection's engine, or
+ * for a linked query the query engine's, which reads like PostgreSQL.
+ */
+function tabEngine(tab: Tab): Engine | null {
+  if (tab.linked) return 'postgres'
+  return profileById(tab.profileId)?.engine ?? null
+}
+
 /** The text the front tab would run, and where it starts: the selection, the statement under the cursor, or everything. */
 async function textToRun(
   tab: Tab,
-  profile: Profile,
+  engine: Engine,
   mode: 'statement' | 'all',
 ): Promise<{ script: string; offset: number } | null> {
   if (mode === 'all') return { script: tab.sql, offset: 0 }
   const selected = selectionIn(tab.id)
   if (selected) return { script: tab.sql.slice(selected.from, selected.to), offset: selected.from }
-  const range = await ipc.statementAt(tab.sql, profile.engine, tab.cursor)
+  const range = await ipc.statementAt(tab.sql, engine, tab.cursor)
   if (!range) return null
   return { script: tab.sql.slice(range.start, range.end), offset: range.start }
 }
@@ -1334,43 +1375,51 @@ async function sessionFor(tab: Tab): Promise<{ profile: Profile; session: Sessio
   } catch (err) {
     if (get().message?.text.startsWith('Connecting to ')) set({ message: null })
     if (isQsError(err) && err.kind === 'cancelled') return null
-    const error: QsError = isQsError(err) ? err : { kind: 'internal', message: errorText(err) }
-    if (tab.run) freeResults(tab)
-    updateTab(tab.id, {
-      view: 'results',
-      run: {
-        status: 'failed',
-        runId: null,
-        script: '',
-        offset: 0,
-        rowCap: null,
-        starts: [],
-        statements: [],
-        results: [],
-        shown: 0,
-        elapsedMs: null,
-        error: { kind: 'connect', message: `Could not connect to ${profile.name}: ${errorText(error)}` },
-        errorIndex: null,
-        errorAt: null,
-      },
+    failBeforeRun(tab, {
+      kind: 'connect',
+      message: `Could not connect to ${profile.name}: ${errorText(err)}`,
     })
     return null
   }
+}
+
+/** Shows, in the tab's results, why a run could not start. */
+function failBeforeRun(tab: Tab, error: QsError) {
+  if (tab.run) freeResults(tab)
+  updateTab(tab.id, {
+    view: 'results',
+    run: {
+      status: 'failed',
+      runId: null,
+      script: '',
+      offset: 0,
+      rowCap: null,
+      starts: [],
+      statements: [],
+      results: [],
+      shown: 0,
+      elapsedMs: null,
+      error,
+      errorIndex: null,
+      errorAt: null,
+      sources: null,
+    },
+  })
 }
 
 /** Runs the selection, the statement under the cursor, or everything, in the front tab. */
 export async function runActive(mode: 'statement' | 'all') {
   const tab = activeTab()
   if (!tab || busy(tab)) return
-  const profile = profileById(tab.profileId)
-  if (!profile) {
+  const engine = tabEngine(tab)
+  if (!engine) {
     say('Pick a database for this tab first.')
     openDialog({ kind: 'switcher' })
     return
   }
   let text: { script: string; offset: number } | null
   try {
-    text = await textToRun(tab, profile, mode)
+    text = await textToRun(tab, engine, mode)
   } catch (err) {
     say(errorText(err), true)
     return
@@ -1441,9 +1490,11 @@ async function runScript(
   runTokens.set(tabId, token)
   const live = () => runTokens.get(tabId) === token
   starting.add(tabId)
-  const target = await sessionFor(tab).finally(() => starting.delete(tabId))
-  if (!target || !live()) return
-  const { profile, session } = target
+  const linked = tab.linked !== null
+  const target = linked ? null : await sessionFor(tab).finally(() => starting.delete(tabId))
+  const opened = linked ? await linkedFor(tab).finally(() => starting.delete(tabId)) : null
+  if ((linked ? !opened : !target) || !live()) return
+  const session = target?.session ?? null
   // Kept until the server accepts the script: a schema change it asks about
   // leaves these results in place if the user declines.
   const previous = get().tabs.find((t) => t.id === tabId)?.run ?? null
@@ -1465,101 +1516,109 @@ async function runScript(
       error: null,
       errorIndex: null,
       errorAt: null,
+      sources: null,
     },
   })
   forgetRowSelection()
   set({ message: null })
 
   try {
-    const runId = await ipc.run(
-      session.id,
-      script,
-      rowCap,
-      (event) => {
-        if (!live()) {
-          if (event.event === 'resultStarted') void ipc.closeResult(event.resultId).catch(() => {})
-          return
-        }
-        switch (event.event) {
-          case 'statementStarted':
-            updateRun(tab.id, (r) => {
-              const starts = [...r.starts]
-              starts[event.index] = offset + byteToUtf16(script, event.span.start)
-              return { starts }
-            })
-            break
-          case 'resultStarted':
-            updateRun(tab.id, (r) => ({
-              results: [
-                ...r.results,
-                {
-                  index: event.index,
-                  resultId: event.resultId,
-                  columns: event.columns,
-                  rows: 0,
-                  done: false,
-                  sort: null,
-                  version: 0,
-                  edit: null,
-                },
-              ],
-              // Follow the newest result while the run is going.
-              shown: r.results.length,
-              statements: [...r.statements, { index: event.index, resultId: event.resultId, outcome: null }],
-            }))
-            break
-          case 'progress':
-            updateResult(tab.id, event.resultId, () => ({ rows: event.rows }))
-            break
-          case 'statementFinished':
-            updateRun(tab.id, (r) => {
-              const known = r.statements.some((s) => s.index === event.index)
-              const statements = known
-                ? r.statements.map((s) => (s.index === event.index ? { ...s, outcome: event.outcome } : s))
-                : [...r.statements, { index: event.index, resultId: event.resultId, outcome: event.outcome }]
-              const results = r.results.map((res) =>
-                res.resultId === event.resultId
-                  ? { ...res, rows: event.outcome.rowsReturned, done: true }
-                  : res,
-              )
-              return { statements, results }
-            })
-            break
-          case 'finished':
-            updateRun(tab.id, (r) => ({
-              status: 'done',
-              elapsedMs: event.elapsedMs,
+    const onEvent = (event: RunEvent) => {
+      if (!live()) {
+        if (event.event === 'resultStarted') void ipc.closeResult(event.resultId).catch(() => {})
+        return
+      }
+      switch (event.event) {
+        case 'statementStarted':
+          updateRun(tab.id, (r) => {
+            const starts = [...r.starts]
+            starts[event.index] = offset + byteToUtf16(script, event.span.start)
+            return { starts }
+          })
+          break
+        case 'resultStarted':
+          updateRun(tab.id, (r) => ({
+            results: [
+              ...r.results,
+              {
+                index: event.index,
+                resultId: event.resultId,
+                columns: event.columns,
+                rows: 0,
+                done: false,
+                sort: null,
+                version: 0,
+                edit: null,
+              },
+            ],
+            // Follow the newest result while the run is going.
+            shown: r.results.length,
+            statements: [...r.statements, { index: event.index, resultId: event.resultId, outcome: null }],
+          }))
+          break
+        case 'progress':
+          updateResult(tab.id, event.resultId, () => ({ rows: event.rows }))
+          break
+        case 'statementFinished':
+          updateRun(tab.id, (r) => {
+            const known = r.statements.some((s) => s.index === event.index)
+            const statements = known
+              ? r.statements.map((s) => (s.index === event.index ? { ...s, outcome: event.outcome } : s))
+              : [...r.statements, { index: event.index, resultId: event.resultId, outcome: event.outcome }]
+            const results = r.results.map((res) =>
+              res.resultId === event.resultId
+                ? { ...res, rows: event.outcome.rowsReturned, done: true }
+                : res,
+            )
+            return { statements, results }
+          })
+          break
+        case 'finished':
+          updateRun(tab.id, (r) => ({
+            status: 'done',
+            elapsedMs: event.elapsedMs,
+            results: r.results.map((res) => ({ ...res, done: true })),
+          }))
+          void refreshCounts(tab.id)
+          void loadEditTargets(tab.id)
+          historyChanged()
+          break
+        case 'sourcesRead':
+          updateRun(tab.id, () => ({ sources: event.sources }))
+          break
+        case 'failed':
+          if (event.error.kind === 'closed') {
+            if (session) forgetSession(session.id)
+            else forgetLinked(tab.id)
+          }
+          updateRun(tab.id, (r) => {
+            const error = event.error
+            let errorAt: number | null = null
+            if (error.kind === 'query' && error.position !== null && event.index !== null) {
+              const start = r.starts[event.index]
+              if (start !== undefined) errorAt = start + error.position - 1
+            }
+            return {
+              status: 'failed',
+              error,
+              errorIndex: event.index,
+              errorAt,
               results: r.results.map((res) => ({ ...res, done: true })),
-            }))
-            void refreshCounts(tab.id)
-            void loadEditTargets(tab.id)
-            historyChanged()
-            break
-          case 'failed':
-            if (event.error.kind === 'closed') forgetSession(session.id)
-            updateRun(tab.id, (r) => {
-              const error = event.error
-              let errorAt: number | null = null
-              if (error.kind === 'query' && error.position !== null && event.index !== null) {
-                const start = r.starts[event.index]
-                if (start !== undefined) errorAt = start + error.position - 1
-              }
-              return {
-                status: 'failed',
-                error,
-                errorIndex: event.index,
-                errorAt,
-                results: r.results.map((res) => ({ ...res, done: true })),
-              }
-            })
-            void refreshCounts(tab.id)
-            void loadEditTargets(tab.id)
-            historyChanged()
-            break
-        }
-      },
-      { profileId: profile.id, database: tab.database ?? session.database, confirmed },
-    )
+            }
+          })
+          void refreshCounts(tab.id)
+          void loadEditTargets(tab.id)
+          historyChanged()
+          break
+      }
+    }
+    const runId = opened
+      ? await ipc.runLinked(opened.id, script, rowCap, onEvent)
+      : await ipc.run((session as SessionInfo).id, script, rowCap, onEvent, {
+          profileId: target?.profile.id ?? null,
+          database: tab.database ?? session?.database ?? null,
+          confirmed,
+        })
     if (previous) freeResults({ ...tab, run: previous })
     if (!live()) {
       // The tab closed while the run was starting.
@@ -1579,7 +1638,10 @@ async function runScript(
       })
       return
     }
-    if (isQsError(err) && err.kind === 'closed') forgetSession(session.id)
+    if (isQsError(err) && err.kind === 'closed') {
+      if (session) forgetSession(session.id)
+      else forgetLinked(tab.id)
+    }
     if (previous) freeResults({ ...tab, run: previous })
     updateRun(tab.id, () => ({
       status: 'failed',
@@ -1639,11 +1701,15 @@ export function setView(view: Tab['view']) {
 export async function explainActive() {
   const tab = activeTab()
   if (!tab) return
+  if (tab.linked) {
+    await explainLinked(tab)
+    return
+  }
   const target = await sessionFor(tab)
   if (!target) return
   let text: { script: string; offset: number } | null
   try {
-    text = await textToRun(tab, target.profile, 'statement')
+    text = await textToRun(tab, target.profile.engine, 'statement')
   } catch (err) {
     say(errorText(err), true)
     return
@@ -1685,9 +1751,220 @@ export async function applyFilter(filter: string) {
   })
 }
 
+// --- Linked queries -------------------------------------------------------------
+
+/**
+ * Each linked tab's open sources: the list they were opened with (as JSON)
+ * and the opening. A tab whose sources change opens them again on its next
+ * run, and the old ones close.
+ */
+const linkedOpen = new Map<string, { key: string; info: Promise<LinkedInfo> }>()
+
+/** A plain SQL name for `name`: lower case, `_` for anything else (as `alias_for` in Rust). */
+export function aliasFor(name: string): string {
+  const alias = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+  if (alias === '') return 'source'
+  return /^[0-9]/.test(alias) ? `_${alias}` : alias
+}
+
+/** Whether `alias` can name a source: lower-case letters, digits and `_`, not starting with a digit. */
+export function validAlias(alias: string): boolean {
+  return /^[a-z_][a-z0-9_]*$/.test(alias)
+}
+
+function uniqueAlias(base: string, taken: string[]): string {
+  if (!taken.includes(base)) return base
+  let n = 2
+  while (taken.includes(`${base}_${n}`)) n++
+  return `${base}_${n}`
+}
+
+/** A source for `profileId`'s `database`, named after them unless the name is taken. */
+function sourceFor(profileId: string, database: string | null, taken: string[]): LinkedSource {
+  const profile = profileById(profileId)
+  // A SQLite file is one database (`main`): it goes by the connection's name.
+  const own = database === null || database === profile?.database || profile?.engine === 'sqlite'
+  const base = aliasFor(own ? (profile?.name ?? 'source') : database)
+  return { profileId, database, alias: uniqueAlias(base, taken) }
+}
+
+function nextLinkedTitle(): string {
+  const used = new Set(get().tabs.map((t) => t.title))
+  let n = 1
+  while (used.has(n === 1 ? 'Linked query' : `Linked query ${n}`)) n++
+  return n === 1 ? 'Linked query' : `Linked query ${n}`
+}
+
+/**
+ * Opens a linked query tab: one query across several databases. It starts
+ * with the front tab's database as its first source, when there is one.
+ */
+export function newLinkedTab(sources?: LinkedSource[]): Tab {
+  const front = activeTab()
+  const first =
+    sources ??
+    (front && !front.linked && front.profileId ? [sourceFor(front.profileId, front.database, [])] : [])
+  const tab: Tab = {
+    ...blankTab,
+    id: crypto.randomUUID(),
+    title: nextLinkedTitle(),
+    linked: first,
+  }
+  forgetRowSelection()
+  set((s) => ({ tabs: [...s.tabs, tab], activeTabId: tab.id }))
+  persistTab(tab, true)
+  for (const source of first) touchTarget({ profileId: source.profileId, database: source.database })
+  return tab
+}
+
+/** Changes a linked tab's sources and saves them. */
+function setLinked(tabId: string, linked: LinkedSource[]) {
+  updateTab(tabId, { linked })
+  const tab = get().tabs.find((t) => t.id === tabId)
+  if (tab) persistTab(tab, true)
+}
+
+/** Adds `profileId`'s `database` to a linked tab; returns its alias. */
+export function addLinkedSource(tabId: string, profileId: string, database: string | null): string | null {
+  const tab = get().tabs.find((t) => t.id === tabId)
+  if (!tab?.linked) return null
+  const same = tab.linked.find((l) => l.profileId === profileId && l.database === database)
+  if (same) {
+    say(`${same.alias} is already a source of this query.`)
+    return same.alias
+  }
+  const source = sourceFor(
+    profileId,
+    database,
+    tab.linked.map((l) => l.alias),
+  )
+  setLinked(tabId, [...tab.linked, source])
+  touchTarget({ profileId, database })
+  return source.alias
+}
+
+export function removeLinkedSource(tabId: string, alias: string) {
+  const tab = get().tabs.find((t) => t.id === tabId)
+  if (tab?.linked)
+    setLinked(
+      tabId,
+      tab.linked.filter((l) => l.alias !== alias),
+    )
+}
+
+/** Renames a source; returns why not when the name cannot be used. */
+export function renameLinkedSource(tabId: string, alias: string, next: string): string | null {
+  const tab = get().tabs.find((t) => t.id === tabId)
+  if (!tab?.linked || next === alias) return null
+  if (!validAlias(next)) return 'Use lower-case letters, digits and _, not starting with a digit.'
+  if (tab.linked.some((l) => l.alias === next)) return `${next} already names another source.`
+  setLinked(
+    tabId,
+    tab.linked.map((l) => (l.alias === alias ? { ...l, alias: next } : l)),
+  )
+  return null
+}
+
+/** Closes a linked tab's sources, if they are open. */
+function forgetLinked(tabId: string) {
+  const open = linkedOpen.get(tabId)
+  if (!open) return
+  linkedOpen.delete(tabId)
+  void open.info.then((info) => ipc.closeLinked(info.id)).catch(() => {})
+}
+
+/**
+ * The tab's sources, open and ready to run, opening them when they changed.
+ * Each source connects as a tab would first, so a password is asked for
+ * there. A failure is shown in the tab's results.
+ */
+async function linkedFor(tab: Tab): Promise<LinkedInfo | null> {
+  const sources = tab.linked ?? []
+  if (sources.length === 0) {
+    failBeforeRun(tab, {
+      kind: 'config',
+      message: 'Add a source first: the databases this query reads, with Add source above the editor.',
+    })
+    return null
+  }
+  for (const source of sources) {
+    const profile = profileById(source.profileId)
+    try {
+      await ensureSession(source.profileId, source.database)
+    } catch (err) {
+      if (isQsError(err) && err.kind === 'cancelled') return null
+      failBeforeRun(tab, {
+        kind: 'connect',
+        message: `Could not connect to ${profile?.name ?? source.alias} (${source.alias}): ${errorText(err)}`,
+      })
+      return null
+    }
+  }
+  const key = JSON.stringify(sources)
+  let open = linkedOpen.get(tab.id)
+  if (open?.key !== key) {
+    forgetLinked(tab.id)
+    const info = ipc.openLinked(sources)
+    open = { key, info }
+    linkedOpen.set(tab.id, open)
+    info.catch(() => {
+      if (linkedOpen.get(tab.id)?.info === info) linkedOpen.delete(tab.id)
+    })
+  }
+  try {
+    return await open.info
+  } catch (err) {
+    failBeforeRun(tab, isQsError(err) ? err : { kind: 'internal', message: errorText(err) })
+    return null
+  }
+}
+
+/** Explains a linked query: the query engine's plan, and what each source would be sent. */
+async function explainLinked(tab: Tab) {
+  let text: { script: string; offset: number } | null
+  try {
+    text = await textToRun(tab, 'postgres', 'statement')
+  } catch (err) {
+    say(errorText(err), true)
+    return
+  }
+  if (!text || text.script.trim() === '') {
+    say('There is no statement at the cursor to explain.')
+    return
+  }
+  if (!selectionIn(tab.id)) editorHooks.flash(tab.id, text.offset, text.offset + text.script.length)
+  const opened = await linkedFor(tab)
+  if (!opened) return
+  const sql = text.script
+  updateTab(tab.id, { view: 'plan', plan: { status: 'loading', sql } })
+  try {
+    const plan = await ipc.explainLinked(opened.id, sql)
+    updateTab(tab.id, { plan: { status: 'linked', sql, plan } })
+  } catch (err) {
+    updateTab(tab.id, { plan: { status: 'failed', sql, error: errorText(err) } })
+  }
+}
+
 // --- Editing ------------------------------------------------------------------
 
 async function loadEditTargets(tabId: string) {
+  if (get().tabs.find((t) => t.id === tabId)?.linked) {
+    for (const r of currentRun(tabId)?.results ?? []) {
+      updateResult(tabId, r.resultId, () => ({
+        edit: {
+          reason: 'rows from a linked query can come from several databases',
+          schema: null,
+          table: null,
+          byPrimaryKey: false,
+          key: [],
+        },
+      }))
+    }
+    return
+  }
   for (const r of currentRun(tabId)?.results ?? []) {
     try {
       const edit = await ipc.editTarget(r.resultId)

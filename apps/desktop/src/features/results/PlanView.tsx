@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Button } from '../../app/ui'
-import type { PlanNode } from '../../ipc/types'
+import type { LinkedPlan, PlanNode } from '../../ipc/types'
 import { copyText } from '../../lib/clipboard'
 import { errorText, type PlanState, say } from '../../state/app'
 
@@ -14,6 +14,7 @@ export function PlanView({ plan }: { plan: PlanState }) {
       </div>
     )
   }
+  if (plan.status === 'linked') return <LinkedPlanView plan={plan.plan} />
   const top = Math.max(0, ...plan.plan.roots.map((r) => r.cost ?? 0))
   return (
     <section aria-label="Query plan" className="flex min-h-0 flex-1 flex-col">
@@ -91,5 +92,65 @@ function Step({ node, depth, top }: { node: PlanNode; depth: number; top: number
         </ul>
       )}
     </li>
+  )
+}
+
+/**
+ * A linked query's plan: first what each source would be sent (the part
+ * that decides how much crosses the network), then the query engine's plan.
+ */
+function LinkedPlanView({ plan }: { plan: LinkedPlan }) {
+  const copy = () =>
+    copyText(
+      [
+        ...plan.sources.flatMap((s) => [`-- ${s.alias}`, ...s.statements.map((q) => `${q};`)]),
+        '',
+        plan.plan,
+      ].join('\n'),
+    )
+      .then(() => say('Copied the plan'))
+      .catch((err) => say(errorText(err), true))
+  return (
+    <section aria-label="Query plan" className="flex min-h-0 flex-1 flex-col">
+      <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border px-2 text-[12px] text-muted">
+        <span className="truncate">Plan only: nothing was run. Each source is sent only these reads.</span>
+        <Button small className="ml-auto" onClick={copy}>
+          Copy as text
+        </Button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-auto p-2">
+        <ul aria-label="What each source is sent" className="m-0 flex list-none flex-col gap-2 p-0">
+          {plan.sources.map((source) => (
+            <li key={source.alias} className="rounded border border-border bg-panel">
+              <div className="flex items-center gap-2 border-b border-border px-2 py-1 text-[12px]">
+                <span className="font-mono font-semibold">{source.alias}</span>
+                <span className="text-muted">
+                  {source.statements.length === 0
+                    ? 'not read by this query'
+                    : `${source.statements.length} read${source.statements.length === 1 ? '' : 's'}`}
+                </span>
+              </div>
+              {source.statements.map((sql, i) => (
+                <pre
+                  // biome-ignore lint/suspicious/noArrayIndexKey: statements are positional
+                  key={i}
+                  className="m-0 px-2 py-1.5 font-mono text-[12px] break-all whitespace-pre-wrap"
+                >
+                  {sql}
+                </pre>
+              ))}
+            </li>
+          ))}
+        </ul>
+        <details className="mt-3">
+          <summary className="cursor-default text-[12px] text-muted select-none hover:text-fg">
+            Query engine plan
+          </summary>
+          <pre className="m-0 mt-1 overflow-auto rounded bg-raised p-2 font-mono text-[11px] whitespace-pre">
+            {plan.plan}
+          </pre>
+        </details>
+      </div>
+    </section>
   )
 }

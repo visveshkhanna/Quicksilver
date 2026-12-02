@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Group, Panel, Separator, useDefaultLayout } from 'react-resizable-panels'
 import { COMMANDS } from '../../app/commands'
+import { EngineBadge } from '../../app/EngineBadge'
 import { Icon, type IconName } from '../../app/icons'
 import { HoldHint, Kbd } from '../../app/Kbd'
 import { DropItem, DropMenu } from '../../app/menu'
 import { Button } from '../../app/ui'
+import type { LinkedSource } from '../../ipc/types'
 import { binding } from '../../keymap/keymap'
 import { COLORS } from '../../lib/target'
 import {
@@ -14,7 +16,11 @@ import {
   closeTab,
   draftSize,
   explainActive,
+  newLinkedTab,
   newTab,
+  openDialog,
+  removeLinkedSource,
+  renameLinkedSource,
   renameTab,
   runActive,
   setTabCursor,
@@ -132,6 +138,16 @@ function TabStrip({ tabs, activeId, where }: { tabs: Tab[]; activeId: string | n
         +
         <HoldHint id="new-tab" />
       </button>
+      <button
+        type="button"
+        onClick={() => newLinkedTab()}
+        aria-label="New linked query, across databases"
+        title="New linked query: one query across several databases"
+        className="relative grid shrink-0 place-items-center px-2 text-muted hover:bg-raised hover:text-fg"
+      >
+        <Icon name="link" />
+        <HoldHint id="new-linked-query" />
+      </button>
       <span className="flex-1" />
       {hidden > 0 && (
         <DropMenu
@@ -162,13 +178,20 @@ function TabStrip({ tabs, activeId, where }: { tabs: Tab[]; activeId: string | n
 
 /** The icon for what a tab holds: a table's rows, a design, or a query. */
 function kindIcon(tab: Tab): IconName {
-  return tab.designer ? 'design' : tab.table ? 'table' : 'query'
+  return tab.designer ? 'design' : tab.linked ? 'link' : tab.table ? 'table' : 'query'
 }
 
 function TabButton({ tab, index, active, show }: { tab: Tab; index: number; active: boolean; show: Where }) {
   const profile = useApp((s) => s.profiles.find((p) => p.id === tab.profileId))
   const where = profile ? `${profile.name}${tab.database ? `/${tab.database}` : ''}` : 'no database'
-  const label = show === 'none' ? null : show === 'database' || !profile ? (tab.database ?? where) : where
+  const linkedLabel = tab.linked
+    ? tab.linked.length === 0
+      ? 'no sources'
+      : tab.linked.map((l) => l.alias).join(' + ')
+    : null
+  const label =
+    linkedLabel ??
+    (show === 'none' ? null : show === 'database' || !profile ? (tab.database ?? where) : where)
   const [renaming, setRenaming] = useState(false)
   const self = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -182,7 +205,7 @@ function TabButton({ tab, index, active, show }: { tab: Tab; index: number; acti
         role="tab"
         tabIndex={0}
         aria-selected={active}
-        title={`${tab.title} · ${where} (double-click to rename)`}
+        title={`${tab.title} · ${linkedLabel ? `linked: ${linkedLabel}` : where} (double-click to rename)`}
         onClick={() => activateTab(tab.id)}
         onKeyDown={(e) => e.key === 'Enter' && activateTab(tab.id)}
         onAuxClick={(e) => e.button === 1 && closeTab(tab.id)}
@@ -286,15 +309,26 @@ function TabBody({ tab }: { tab: Tab }) {
     id: tab.table ? 'table-editor-results' : 'editor-results',
     storage: panelStorage,
   })
-  const engine = profile?.engine ?? null
+  const linked = tab.linked
+  const engine = linked ? 'postgres' : (profile?.engine ?? null)
+  const runnable = linked ? linked.length > 0 : Boolean(profile)
   const target = useMemo(
-    () => ({ profileId: tab.profileId, database: tab.database }),
-    [tab.profileId, tab.database],
+    () => ({ profileId: tab.profileId, database: tab.database, linked }),
+    [tab.profileId, tab.database, linked],
   )
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="@container flex h-9 shrink-0 items-center gap-2 border-b border-border px-2">
+        {linked && (
+          <span
+            title="Each source is read through a read-only connection; the joins run in Quicksilver"
+            className="flex shrink-0 items-center gap-1 rounded bg-accent/12 px-1.5 py-0.5 text-[11px] font-semibold whitespace-nowrap text-accent @max-[480px]:hidden"
+          >
+            <Icon name="link" className="size-3" />
+            LINKED · READ-ONLY
+          </span>
+        )}
         {profile?.mode === 'readOnly' && (
           <span className="shrink-0 rounded bg-raised px-1.5 py-0.5 text-[11px] font-semibold whitespace-nowrap text-muted @max-[480px]:hidden">
             READ-ONLY
@@ -307,7 +341,7 @@ function TabBody({ tab }: { tab: Tab }) {
             <>
               <Button
                 onClick={() => void explainActive()}
-                disabled={!profile}
+                disabled={!runnable}
                 title="Explain without running"
                 className="relative @max-[640px]:hidden"
               >
@@ -316,14 +350,14 @@ function TabBody({ tab }: { tab: Tab }) {
               </Button>
               <Button
                 onClick={() => void runActive('all')}
-                disabled={!profile}
+                disabled={!runnable}
                 title="Run everything"
                 className="relative @max-[540px]:hidden"
               >
                 Run all
                 <HoldHint id="run-all" />
               </Button>
-              <Button kind="primary" onClick={() => void runActive('statement')} disabled={!profile}>
+              <Button kind="primary" onClick={() => void runActive('statement')} disabled={!runnable}>
                 Run <Kbd id="run-statement" />
               </Button>
             </>
@@ -331,6 +365,7 @@ function TabBody({ tab }: { tab: Tab }) {
         </span>
       </div>
       {tab.table && profile && <FilterBar tab={tab} />}
+      {linked && <SourcesBar tab={tab} sources={linked} />}
       <Group
         orientation="vertical"
         className="min-h-0 flex-1"
@@ -347,7 +382,13 @@ function TabBody({ tab }: { tab: Tab }) {
                 engine={engine}
                 errorAt={tab.run?.errorAt ?? null}
                 placeholderText={
-                  profile ? 'SELECT …' : 'Choose a database with the switcher, then type SQL here.'
+                  linked
+                    ? linked.length === 0
+                      ? 'Add the databases to read above, then join them here: alias.schema.table'
+                      : `SELECT … FROM ${linked[0]?.alias}.schema.table${linked[1] ? ` JOIN ${linked[1].alias}.schema.table ON …` : ''}`
+                    : profile
+                      ? 'SELECT …'
+                      : 'Choose a database with the switcher, then type SQL here.'
                 }
                 schema={() => schemaSourceFor(target)}
                 onChange={(sql, cursor) => setTabText(tab.id, sql, cursor)}
@@ -392,5 +433,101 @@ function FilterBar({ tab }: { tab: Tab }) {
         onClear={() => void applyFilter('')}
       />
     </div>
+  )
+}
+
+/**
+ * A linked query's sources: each database it reads, under the name the
+ * query uses for it (click to rename), and Add source.
+ */
+function SourcesBar({ tab, sources }: { tab: Tab; sources: LinkedSource[] }) {
+  return (
+    <div
+      role="toolbar"
+      aria-label="Sources"
+      className="flex min-h-9 shrink-0 flex-wrap items-center gap-1.5 border-b border-border px-2 py-1"
+    >
+      <span className="mr-0.5 shrink-0 font-mono text-[11px] font-semibold text-muted">FROM</span>
+      {sources.map((source) => (
+        <SourceChip key={source.alias} tabId={tab.id} source={source} />
+      ))}
+      <Button small onClick={() => openDialog({ kind: 'addSource', tabId: tab.id })}>
+        + Add source
+      </Button>
+      {sources.length === 1 && (
+        <span className="text-[11px] text-muted">Add another database to join across them.</span>
+      )}
+    </div>
+  )
+}
+
+function SourceChip({ tabId, source }: { tabId: string; source: LinkedSource }) {
+  const profile = useApp((s) => s.profiles.find((p) => p.id === source.profileId))
+  const [renaming, setRenaming] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
+  const where = `${profile?.name ?? 'Deleted connection'}${source.database ? ` / ${source.database}` : ''}`
+  return (
+    <span
+      className="group flex h-6 max-w-72 items-center gap-1.5 rounded border border-border bg-panel pr-0.5 pl-1.5 text-[12px]"
+      title={`${source.alias}: ${where}`}
+    >
+      {profile && (
+        <EngineBadge engine={profile.engine} color={profile.color ? COLORS[profile.color] : null} />
+      )}
+      {renaming ? (
+        <input
+          // biome-ignore lint/a11y/noAutofocus: renaming starts on a click
+          autoFocus
+          aria-label={`Name for ${where}`}
+          aria-invalid={problem !== null}
+          defaultValue={source.alias}
+          onFocus={(e) => e.currentTarget.select()}
+          onChange={() => setProblem(null)}
+          onKeyDown={(e) => {
+            e.stopPropagation()
+            if (e.key === 'Enter') e.currentTarget.blur()
+            else if (e.key === 'Escape') {
+              e.currentTarget.value = source.alias
+              e.currentTarget.blur()
+            }
+          }}
+          onBlur={(e) => {
+            const next = e.currentTarget.value.trim()
+            const why = next === '' ? null : renameLinkedSource(tabId, source.alias, next)
+            if (why) {
+              setProblem(why)
+              e.currentTarget.focus()
+              return
+            }
+            setRenaming(false)
+          }}
+          title={problem ?? undefined}
+          className={`w-24 rounded border bg-bg px-1 font-mono outline-none ${problem ? 'border-danger' : 'border-accent'}`}
+        />
+      ) : (
+        <button
+          type="button"
+          onClick={() => setRenaming(true)}
+          title="Rename: the name the query uses for this database"
+          className="rounded px-0.5 font-mono font-semibold hover:bg-raised"
+        >
+          {source.alias}
+        </button>
+      )}
+      <span className="min-w-0 truncate text-[11px] text-muted">{where}</span>
+      <button
+        type="button"
+        aria-label={`Remove ${source.alias}`}
+        onClick={() => removeLinkedSource(tabId, source.alias)}
+        className="grid size-5 shrink-0 place-items-center rounded text-muted hover:bg-border hover:text-fg"
+      >
+        <Icon name="close" className="size-3" />
+      </button>
+      {problem && (
+        <span role="alert" className="sr-only">
+          {problem}
+        </span>
+      )}
+    </span>
   )
 }

@@ -25,6 +25,7 @@ export type IconName =
   | 'grip'
   | 'more'
   | 'query'
+  | 'link'
   | 'design'
   | 'agent'
   | 'warning'
@@ -121,6 +122,12 @@ const PATHS: Record<IconName, ReactNode> = {
     </g>
   ),
   query: <path d="M3 4.5h10M3 8h6.5M3 11.5h8.5" />,
+  link: (
+    <>
+      <path d="M6.8 9.2a2.6 2.6 0 0 0 3.7 0l2.3-2.3a2.6 2.6 0 0 0-3.7-3.7l-.9.9" />
+      <path d="M9.2 6.8a2.6 2.6 0 0 0-3.7 0L3.2 9.1a2.6 2.6 0 0 0 3.7 3.7l.9-.9" />
+    </>
+  ),
   design: (
     <>
       <rect x="2" y="2.5" width="12" height="11" rx="1.5" />

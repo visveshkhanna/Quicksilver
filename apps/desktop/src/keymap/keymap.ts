@@ -23,6 +23,7 @@ export const BINDINGS: readonly Binding[] = [
   { id: 'go-to-object', keys: 'Mod+P', title: 'Go to table, view or function' },
   { id: 'command-palette', keys: 'Mod+Shift+P', title: 'Command palette' },
   { id: 'new-tab', keys: 'Mod+T', title: 'New query tab' },
+  { id: 'new-linked-query', keys: 'Mod+Shift+J', title: 'New linked query, across databases' },
   { id: 'close-tab', keys: 'Mod+W', title: 'Close tab' },
   { id: 'reopen-tab', keys: 'Mod+Shift+T', title: 'Reopen closed tab' },
   { id: 'run-statement', keys: 'Mod+Enter', title: 'Run the selection, or the statement under the cursor' },

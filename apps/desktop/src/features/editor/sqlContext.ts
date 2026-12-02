@@ -123,6 +123,8 @@ const CLAUSE_WORDS = new Set(
 )
 
 export type TableRef = {
+  /** In a linked query, the source the table is read from. */
+  catalog: string | null
   schema: string | null
   name: string
   alias: string | null
@@ -176,6 +178,7 @@ export function tablesInScope(tokens: Token[]): TableRef[] {
       }
       const name = read.parts[read.parts.length - 1] as string
       const schema = read.parts.length > 1 ? (read.parts[read.parts.length - 2] as string) : null
+      const catalog = read.parts.length > 2 ? (read.parts[read.parts.length - 3] as string) : null
       j = read.next
       let alias: string | null = null
       if (isWord(tokens[j], 'AS')) j++
@@ -188,7 +191,7 @@ export function tablesInScope(tokens: Token[]): TableRef[] {
         alias = candidate.text
         j++
       }
-      refs.push({ schema, name, alias, start: tokens[i + 1]?.start ?? 0 })
+      refs.push({ catalog, schema, name, alias, start: tokens[i + 1]?.start ?? 0 })
       // `FROM a, b` lists more than one.
       if (tokens[j]?.text === ',' && isWord(tokens[i], 'FROM')) {
         j++
@@ -202,8 +205,12 @@ export function tablesInScope(tokens: Token[]): TableRef[] {
 
 /** What belongs at the cursor. */
 export type Want =
-  /** After `name.`: a column of that table or alias, or a table of that schema. */
-  | { kind: 'member'; qualifier: string; from: number }
+  /**
+   * After `name.`: a column of that table or alias, or a table of that
+   * schema. `path` is every name before the dot (`a.b.` → `['a', 'b']`),
+   * whose last is `qualifier`.
+   */
+  | { kind: 'member'; qualifier: string; path: string[]; from: number }
   /** A table name (after FROM, JOIN, UPDATE, INTO). */
   | { kind: 'table'; from: number }
   /** After `JOIN t [alias] ON`: a join condition. */
@@ -232,7 +239,13 @@ export function wantAt(sql: string, cursor: number): { want: Want; scope: TableR
 
   if (last?.text === '.' && last.end === from) {
     const qualifier = before[prev - 1]
-    if (isName(qualifier)) return { want: { kind: 'member', qualifier: qualifier.text, from }, scope }
+    if (isName(qualifier)) {
+      const path = [qualifier.text]
+      for (let k = prev - 2; before[k]?.text === '.' && isName(before[k - 1]); k -= 2) {
+        path.unshift((before[k - 1] as Token).text)
+      }
+      return { want: { kind: 'member', qualifier: qualifier.text, path, from }, scope }
+    }
   }
   if (
     isWord(last, 'FROM', 'JOIN', 'UPDATE', 'INTO', 'TABLE') ||

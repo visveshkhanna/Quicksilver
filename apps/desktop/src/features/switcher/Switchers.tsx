@@ -14,6 +14,7 @@ import { compareRanked, type Rank, rankObject } from '../../lib/rank'
 import { COLORS, type Target, targetKey } from '../../lib/target'
 import {
   activeTab,
+  addLinkedSource,
   closeDialog,
   indexProfile,
   isConnected,
@@ -102,6 +103,50 @@ export function DatabaseSwitcher() {
       footer={
         <>
           <KeyCaps keys="Enter" /> switch this tab · <KeyCaps keys="Mod+Enter" /> open in a new tab
+        </>
+      }
+    />
+  )
+}
+
+/** Picks a connection and database to add to a linked query's sources. */
+export function SourcePicker({ tabId }: { tabId: string }) {
+  const state = useApp()
+  const tab = state.tabs.find((t) => t.id === tabId)
+  const targets = useMemo(() => knownTargets(state), [state])
+  const items: PickItem[] = targets.map((t) => {
+    const profile = profileById(t.profileId)
+    const added = tab?.linked?.find((l) => l.profileId === t.profileId && l.database === t.database)
+    return {
+      id: targetKey(t.profileId, t.database),
+      label: t.label,
+      lead: profile ? (
+        <EngineBadge engine={profile.engine} color={profile.color ? COLORS[profile.color] : null} />
+      ) : (
+        <ColorDot color={null} />
+      ),
+      aside: added ? (
+        <span className="font-mono text-[11px] text-muted">added as {added.alias}</span>
+      ) : undefined,
+    }
+  })
+  return (
+    <QuickPick
+      title="Add a source"
+      placeholder="Connection or database to read…"
+      items={items}
+      empty={
+        state.profiles.length === 0 ? 'No connections yet. Add one with New connection.' : 'Nothing matches.'
+      }
+      onClose={closeDialog}
+      onPick={(item) => {
+        const target = targets.find((t) => targetKey(t.profileId, t.database) === item.id)
+        closeDialog()
+        if (target) addLinkedSource(tabId, target.profileId, target.database)
+      }}
+      footer={
+        <>
+          <KeyCaps keys="Enter" /> add it · it is read through a read-only connection of its own
         </>
       }
     />

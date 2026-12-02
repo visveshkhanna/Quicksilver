@@ -18,7 +18,11 @@ import {
 import { keywordOptions } from './keywords'
 import { ident, refName, statementTokens, type TableRef, wantAt } from './sqlContext'
 
-export type SchemaTable = { schema: string; name: string; kind: string }
+/**
+ * A table completion knows. In a linked query, `catalog` is the source it is
+ * read from, and the table is written `catalog.schema.name`.
+ */
+export type SchemaTable = { catalog?: string; schema: string; name: string; kind: string }
 
 /** What completion knows about the tab's database. */
 export type SchemaSource = {
@@ -29,11 +33,11 @@ export type SchemaSource = {
   /** Tables, views and the like, known without asking the server. */
   tables(): SchemaTable[]
   /** The columns of a table; may ask the server. */
-  columns(schema: string, table: string): Promise<ColumnInfo[]>
+  columns(schema: string, table: string, catalog?: string): Promise<ColumnInfo[]>
   /** The foreign keys starting or ending in a schema; may ask the server. */
-  foreignKeys(schema: string): Promise<ForeignKey[]>
+  foreignKeys(schema: string, catalog?: string): Promise<ForeignKey[]>
   /** A column's most frequent values, as text; asks the server once. */
-  values(schema: string, table: string, column: string): Promise<string[]>
+  values(schema: string, table: string, column: string, catalog?: string): Promise<string[]>
 }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
@@ -42,7 +46,10 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 function resolve(source: SchemaSource, ref: TableRef): SchemaTable | null {
   const tables = source.tables()
   const named = tables.filter(
-    (t) => same(t.name, ref.name) && (ref.schema === null || same(t.schema, ref.schema)),
+    (t) =>
+      same(t.name, ref.name) &&
+      (ref.schema === null || same(t.schema, ref.schema)) &&
+      (ref.catalog === null || same(t.catalog ?? '', ref.catalog)),
   )
   return named.find((t) => t.schema === source.defaultSchema) ?? named[0] ?? null
 }
@@ -58,6 +65,9 @@ function columnOption(column: ColumnInfo, detail: string, boost = 0): Completion
 }
 
 function tableLabel(source: SchemaSource, table: SchemaTable): string {
+  if (table.catalog !== undefined) {
+    return `${ident(table.catalog)}.${ident(table.schema)}.${ident(table.name)}`
+  }
   return table.schema === source.defaultSchema
     ? ident(table.name)
     : `${ident(table.schema)}.${ident(table.name)}`
@@ -71,6 +81,30 @@ function tableOptions(source: SchemaSource): Completion[] {
   }))
 }
 
+/**
+ * After `path.` where the path is no table: `source.` lists the source's
+ * schemas, `source.schema.` and `schema.` that schema's tables.
+ */
+function memberTables(source: SchemaSource, path: string[]): Completion[] {
+  const tables = source.tables()
+  const [first, second] = path
+  if (path.length === 1 && first !== undefined) {
+    const schemas = new Set(tables.filter((t) => same(t.catalog ?? '', first)).map((t) => t.schema))
+    if (schemas.size > 0) {
+      return [...schemas].map((name) => ({ label: ident(name), type: 'namespace', detail: 'schema' }))
+    }
+  }
+  const [catalog, schema] = path.length >= 2 ? [first, second] : [null, first]
+  return tables
+    .filter(
+      (t) =>
+        schema !== undefined &&
+        same(t.schema, schema) &&
+        (catalog === null || catalog === undefined || same(t.catalog ?? '', catalog)),
+    )
+    .map((t) => ({ label: ident(t.name), type: 'class', detail: t.kind }))
+}
+
 /** `JOIN … ON` conditions linking `joined` to the other tables in scope. */
 async function joinConditions(
   source: SchemaSource,
@@ -79,12 +113,13 @@ async function joinConditions(
 ): Promise<Completion[]> {
   const table = resolve(source, joined)
   if (!table) return []
-  const keys = await source.foreignKeys(table.schema)
+  const keys = await source.foreignKeys(table.schema, table.catalog)
   const options: Completion[] = []
   for (const other of scope) {
     if (other.start === joined.start) continue
     const target = resolve(source, other)
-    if (!target) continue
+    // Foreign keys never cross from one source to another.
+    if (!target || target.catalog !== table.catalog) continue
     for (const key of keys) {
       const forward =
         same(key.table, table.name) && same(key.schema, table.schema) && same(key.refTable, target.name)
@@ -118,7 +153,9 @@ async function findColumn(
   for (const candidate of candidates) {
     const table = resolve(source, candidate)
     if (!table) continue
-    const column = (await source.columns(table.schema, table.name)).find((c) => same(c.name, ref.name))
+    const column = (await source.columns(table.schema, table.name, table.catalog)).find((c) =>
+      same(c.name, ref.name),
+    )
     if (column) return { table, column }
   }
   return null
@@ -147,7 +184,7 @@ async function completeCondition(
   const own =
     suggestsOwnValues(category) && !want.operator.endsWith('LIKE') && !want.operator.startsWith('IS')
       ? ownValueOptions(
-          await source.values(found.table.schema, found.table.name, found.column.name),
+          await source.values(found.table.schema, found.table.name, found.column.name, found.table.catalog),
           category,
         )
       : []
@@ -182,14 +219,10 @@ export async function completeSql(
       )
       const table = ref ? resolve(schema, ref) : null
       if (table) {
-        const columns = await schema.columns(table.schema, table.name)
+        const columns = await schema.columns(table.schema, table.name, table.catalog)
         options = columns.map((c) => columnOption(c, ''))
       } else {
-        // `schema.` lists that schema's tables.
-        options = schema
-          .tables()
-          .filter((t) => same(t.schema, want.qualifier))
-          .map((t) => ({ label: ident(t.name), type: 'class', detail: t.kind }))
+        options = memberTables(schema, want.path)
       }
       break
     }
@@ -204,7 +237,7 @@ export async function completeSql(
         scope.map(async (ref) => {
           const table = resolve(schema, ref)
           if (!table) return []
-          const columns = await schema.columns(table.schema, table.name)
+          const columns = await schema.columns(table.schema, table.name, table.catalog)
           return columns.map((c) => columnOption(c, scope.length > 1 ? refName(ref) : '', 2))
         }),
       )

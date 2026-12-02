@@ -11,7 +11,13 @@ import { SidePanel } from '../features/inspector/Inspector'
 import { Navigator } from '../features/navigator/Navigator'
 import { Tour } from '../features/onboarding/Tour'
 import { Shortcuts } from '../features/settings/Shortcuts'
-import { CommandPalette, DatabaseSwitcher, FavouritePicker, GoToObject } from '../features/switcher/Switchers'
+import {
+  CommandPalette,
+  DatabaseSwitcher,
+  FavouritePicker,
+  GoToObject,
+  SourcePicker,
+} from '../features/switcher/Switchers'
 import { Workspace } from '../features/workspace/Workspace'
 import { listenToAgents, listenToMenu, loadMcp } from '../state/agents'
 import { useApp } from '../state/app'
@@ -79,6 +85,7 @@ export function App() {
       </Group>
       <StatusBar />
       {dialog?.kind === 'switcher' && <DatabaseSwitcher />}
+      {dialog?.kind === 'addSource' && <SourcePicker tabId={dialog.tabId} />}
       {dialog?.kind === 'goto' && <GoToObject />}
       {dialog?.kind === 'palette' && <CommandPalette />}
       {dialog?.kind === 'favourites' && <FavouritePicker />}

@@ -16,6 +16,7 @@ import {
   draftSize,
   errorText,
   explainActive,
+  newLinkedTab,
   newTab,
   openDialog,
   profileById,
@@ -45,6 +46,11 @@ export type Command = {
 
 const always = () => true
 const hasTarget = (s: State) => Boolean(activeTab(s)?.profileId)
+/** Whether the front tab has somewhere to run: a database, or a linked query's sources. */
+const canRun = (s: State) => {
+  const tab = activeTab(s)
+  return Boolean(tab?.profileId || (tab?.linked && tab.linked.length > 0))
+}
 const isRunning = (s: State) => activeTab(s)?.run?.status === 'running'
 const engineOf = (s: State) => {
   const engine = s.profiles.find((p) => p.id === activeTab(s)?.profileId)?.engine
@@ -97,25 +103,31 @@ export const COMMANDS: readonly Command[] = [
     run: () => openDialog({ kind: 'palette' }),
   },
   { id: 'new-tab', title: 'New query tab', enabled: always, run: () => void newTab() },
+  {
+    id: 'new-linked-query',
+    title: 'New linked query (across databases)',
+    enabled: (s) => s.profiles.length > 0,
+    run: () => void newLinkedTab(),
+  },
   { id: 'close-tab', title: 'Close tab', enabled: (s) => s.tabs.length > 0, run: () => closeTab() },
   { id: 'reopen-tab', title: 'Reopen closed tab', enabled: (s) => s.closedTabs.length > 0, run: reopenTab },
   {
     id: 'run-statement',
     title: 'Run statement under cursor',
-    enabled: (s) => hasTarget(s) && !isRunning(s),
+    enabled: (s) => canRun(s) && !isRunning(s),
     run: () => void runActive('statement'),
   },
   {
     id: 'run-all',
     title: 'Run everything',
-    enabled: (s) => hasTarget(s) && !isRunning(s),
+    enabled: (s) => canRun(s) && !isRunning(s),
     run: () => void runActive('all'),
   },
   { id: 'cancel-query', title: 'Cancel running query', enabled: isRunning, run: cancelActive },
   {
     id: 'explain-statement',
     title: 'Explain the statement under the cursor',
-    enabled: hasTarget,
+    enabled: canRun,
     run: () => void explainActive(),
   },
   {
