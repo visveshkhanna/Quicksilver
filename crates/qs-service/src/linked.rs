@@ -44,19 +44,6 @@ pub struct LinkedInfo {
     pub sources: Vec<LinkedSourceInfo>,
 }
 
-/// A saved connection to add to a linked query.
-#[derive(Debug, Clone, serde::Deserialize, PartialEq, Eq, ts_rs::TS)]
-#[ts(export)]
-#[serde(rename_all = "camelCase")]
-pub struct LinkedSourceSpec {
-    /// The saved connection.
-    pub profile_id: String,
-    /// The database to read, or the connection's own.
-    pub database: Option<String>,
-    /// The name the query uses for it.
-    pub alias: String,
-}
-
 /// What one run read from one source.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq, ts_rs::TS)]
 #[ts(export)]

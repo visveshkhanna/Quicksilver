@@ -3,10 +3,10 @@
 use std::sync::Arc;
 
 use qs_core::Error;
-use qs_service::linked::{LinkedId, LinkedInfo, LinkedSourceSpec, source};
+use qs_service::linked::{LinkedId, LinkedInfo, source};
 use qs_service::saved::{self, HistoryRecorder};
 use qs_service::{RunEvent, RunId, Service};
-use qs_store::Store;
+use qs_store::{LinkedSource, Store};
 use tauri::State;
 use tauri::ipc::Channel;
 
@@ -19,7 +19,7 @@ type Result<T> = std::result::Result<T, Error>;
 pub async fn open_linked(
     service: State<'_, Service>,
     store: State<'_, Arc<Store>>,
-    sources: Vec<LinkedSourceSpec>,
+    sources: Vec<LinkedSource>,
 ) -> Result<LinkedInfo> {
     let mut resolved = Vec::with_capacity(sources.len());
     for spec in sources {

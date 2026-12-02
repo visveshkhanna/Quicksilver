@@ -15,7 +15,7 @@ use crate::files::move_aside;
 use crate::{Notice, Recovered};
 
 /// The schema version this build writes (`PRAGMA user_version`).
-pub const STATE_VERSION: i64 = 3;
+pub const STATE_VERSION: i64 = 4;
 
 /// How many history entries are kept; older ones are dropped.
 pub const HISTORY_LIMIT: i64 = 10_000;
@@ -83,6 +83,11 @@ ALTER TABLE saved_queries ADD COLUMN last_run_ms INTEGER;
 /// History says who ran each script: the user, or an AI agent by name.
 const SCHEMA_V3: &str = "
 ALTER TABLE history ADD COLUMN source TEXT;
+";
+
+/// A tab can be a linked query: its sources, as JSON.
+const SCHEMA_V4: &str = "
+ALTER TABLE buffers ADD COLUMN linked TEXT;
 ";
 
 /// One script that was run.
@@ -254,6 +259,23 @@ pub struct Buffer {
     /// When it was last saved, in Unix milliseconds. Set by the store.
     #[serde(default)]
     pub updated_ms: i64,
+    /// Set on a linked query's tab: the connections it reads, in order.
+    /// Its `profile_id` and `database` are then unused.
+    #[serde(default)]
+    pub linked: Option<Vec<LinkedSource>>,
+}
+
+/// One connection a linked query reads.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkedSource {
+    /// The saved connection.
+    pub profile_id: String,
+    /// The database to read, or the connection's own.
+    pub database: Option<String>,
+    /// The name the query uses for it: a lower-case SQL name.
+    pub alias: String,
 }
 
 /// One name in the catalog cache.
@@ -392,6 +414,13 @@ impl State {
             self.conn
                 .execute_batch(&format!(
                     "BEGIN; {SCHEMA_V3} PRAGMA user_version = 3; COMMIT;"
+                ))
+                .map_err(Failure::from_sql)?;
+        }
+        if version < 4 {
+            self.conn
+                .execute_batch(&format!(
+                    "BEGIN; {SCHEMA_V4} PRAGMA user_version = 4; COMMIT;"
                 ))
                 .map_err(Failure::from_sql)?;
         }
@@ -625,14 +654,21 @@ impl State {
 
     /// Saves a tab's contents.
     pub fn save_buffer(&self, buffer: &Buffer, now_ms: i64) -> Result<()> {
+        let linked = buffer
+            .linked
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|e| Error::config(format!("the tab's sources could not be saved: {e}")))?;
         self.conn
             .execute(
-                "INSERT INTO buffers (id, profile_id, database, title, sql, cursor, position, updated_ms)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                "INSERT INTO buffers (id, profile_id, database, title, sql, cursor, position, updated_ms, linked)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
                  ON CONFLICT (id) DO UPDATE SET
                      profile_id = excluded.profile_id, database = excluded.database,
                      title = excluded.title, sql = excluded.sql, cursor = excluded.cursor,
-                     position = excluded.position, updated_ms = excluded.updated_ms",
+                     position = excluded.position, updated_ms = excluded.updated_ms,
+                     linked = excluded.linked",
                 params![
                     buffer.id,
                     buffer.profile_id,
@@ -641,7 +677,8 @@ impl State {
                     buffer.sql,
                     buffer.cursor,
                     buffer.position,
-                    now_ms
+                    now_ms,
+                    linked
                 ],
             )
             .map_err(sql_error)?;
@@ -653,7 +690,7 @@ impl State {
         let mut statement = self
             .conn
             .prepare_cached(
-                "SELECT id, profile_id, database, title, sql, cursor, position, updated_ms
+                "SELECT id, profile_id, database, title, sql, cursor, position, updated_ms, linked
                  FROM buffers ORDER BY position, id",
             )
             .map_err(sql_error)?;
@@ -668,6 +705,10 @@ impl State {
                     cursor: row.get(5)?,
                     position: row.get(6)?,
                     updated_ms: row.get(7)?,
+                    // A list this build cannot read opens as a plain tab.
+                    linked: row
+                        .get::<_, Option<String>>(8)?
+                        .and_then(|json| serde_json::from_str(&json).ok()),
                 })
             })
             .map_err(sql_error)?;
@@ -1194,6 +1235,7 @@ mod tests {
             cursor: 8,
             position: 1,
             updated_ms: 0,
+            linked: None,
         };
         state.save_buffer(&tab, 5)?;
         tab.sql = "select 2;".into();
@@ -1212,6 +1254,13 @@ mod tests {
             ["t0", "t1"]
         );
         assert_eq!((tabs[1].sql.as_str(), tabs[1].updated_ms), ("select 2;", 6));
+        tab.linked = Some(vec![LinkedSource {
+            profile_id: "p".into(),
+            database: None,
+            alias: "prod".into(),
+        }]);
+        state.save_buffer(&tab, 8)?;
+        assert_eq!(state.buffers()?[1].linked, tab.linked);
         state.delete_buffer("t0")?;
         assert_eq!(state.buffers()?.len(), 1);
 
