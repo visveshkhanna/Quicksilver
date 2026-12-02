@@ -998,6 +998,7 @@ async fn a_linked_run_joins_sources_and_says_what_each_read() {
         .start_linked_run(
             info.id,
             "SELECT a.email, count(*) AS n FROM crm.main.accounts a JOIN app.main.events e ON e.account_id = a.id GROUP BY a.email".into(),
+            ExecuteOptions { row_cap: Some(100) },
             sink,
         )
         .expect("starts");
@@ -1045,7 +1046,12 @@ async fn a_linked_run_joins_sources_and_says_what_each_read() {
     service.close_linked(info.id);
     assert!(
         service
-            .start_linked_run(info.id, "SELECT 1".into(), |_| {})
+            .start_linked_run(
+                info.id,
+                "SELECT 1".into(),
+                ExecuteOptions { row_cap: None },
+                |_| {}
+            )
             .is_err()
     );
 }

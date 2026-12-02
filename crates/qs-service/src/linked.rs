@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use qs_core::{ConnectionConfig, Engine, Error, Result};
-use qs_drivers::CancellationToken;
+use qs_drivers::{CancellationToken, ExecuteOptions};
 pub use qs_federate::Source;
 use qs_federate::{Federation, SourceRead as Read};
 use serde::Serialize;
@@ -161,6 +161,7 @@ impl Service {
         &self,
         id: LinkedId,
         sql: String,
+        options: ExecuteOptions,
         events: impl Fn(RunEvent) + Send + Sync + 'static,
     ) -> Result<RunId> {
         let federation = self.linked(id)?;
@@ -170,7 +171,7 @@ impl Service {
         let service = self.clone();
         tokio::spawn(async move {
             service
-                .execute_linked(&federation, &sql, &cancel, &events)
+                .execute_linked(&federation, &sql, options, &cancel, &events)
                 .await;
             service.state().runs.remove(&run);
         });
@@ -181,6 +182,7 @@ impl Service {
         &self,
         federation: &Federation,
         sql: &str,
+        options: ExecuteOptions,
         cancel: &CancellationToken,
         events: &(impl Fn(RunEvent) + Send + Sync),
     ) {
@@ -194,7 +196,7 @@ impl Service {
             last_progress: Instant::now(),
             failed: None,
         };
-        let result = federation.run(sql, &mut sink, cancel).await;
+        let result = federation.run(sql, options, &mut sink, cancel).await;
         if let Some((_, store)) = &sink.current {
             store.finish();
         }

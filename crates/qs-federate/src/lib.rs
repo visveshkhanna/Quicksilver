@@ -187,16 +187,18 @@ impl Federation {
     }
 
     /// Runs one query, streaming its result into `sink` as statement 0, and
-    /// says what it read from each source.
+    /// says what it read from each source. Rows past `options.row_cap` are
+    /// not read: the result says it was capped, and the sources' reads stop.
     pub async fn run(
         &self,
         sql: &str,
+        options: ExecuteOptions,
         sink: &mut dyn ResultSink,
         cancel: &CancellationToken,
     ) -> Result<Vec<SourceRead>> {
         let _running = self.running.lock().await;
         self.forget_reads();
-        self.stream(sql, sink, cancel).await?;
+        self.stream(sql, options, sink, cancel).await?;
         Ok(self.reads())
     }
 
@@ -210,6 +212,7 @@ impl Federation {
     async fn stream(
         &self,
         sql: &str,
+        execute: ExecuteOptions,
         sink: &mut dyn ResultSink,
         cancel: &CancellationToken,
     ) -> Result<()> {
@@ -235,7 +238,8 @@ impl Federation {
             .with_timestamp_format(Some("%Y-%m-%d %H:%M:%S%.f"))
             .with_timestamp_tz_format(Some("%Y-%m-%d %H:%M:%S%.f%:z"));
         let mut rows = 0u64;
-        loop {
+        let mut capped = false;
+        'batches: loop {
             let batch = tokio::select! {
                 batch = stream.next() => batch,
                 () = cancel.cancelled() => return Err(Error::Cancelled),
@@ -250,6 +254,11 @@ impl Federation {
                 .map_err(|e| Error::query(e.to_string()))?;
             let mut row = TextRow::default();
             for index in 0..batch.num_rows() {
+                if execute.row_cap.is_some_and(|cap| rows >= cap) {
+                    // Dropping the stream stops every source's read.
+                    capped = true;
+                    break 'batches;
+                }
                 row.cells.clear();
                 for (formatter, array) in formatters.iter().zip(batch.columns()) {
                     row.cells.push(if array.is_null(index) {
@@ -265,7 +274,7 @@ impl Federation {
         sink.statement_finished(StatementOutcome {
             rows_affected: None,
             rows_returned: rows,
-            capped: false,
+            capped,
             elapsed: started.elapsed(),
         });
         Ok(())

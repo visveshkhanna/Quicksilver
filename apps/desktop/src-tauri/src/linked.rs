@@ -5,7 +5,7 @@ use std::sync::Arc;
 use qs_core::Error;
 use qs_service::linked::{LinkedId, LinkedInfo, LinkedPlan, source};
 use qs_service::saved::{self, HistoryRecorder};
-use qs_service::{RunEvent, RunId, Service};
+use qs_service::{ExecuteOptions, RunEvent, RunId, Service};
 use qs_store::{LinkedSource, Store};
 use tauri::State;
 use tauri::ipc::Channel;
@@ -38,10 +38,11 @@ pub async fn run_linked(
     store: State<'_, Arc<Store>>,
     id: LinkedId,
     sql: String,
+    row_cap: Option<u64>,
     on_event: Channel<RunEvent>,
 ) -> Result<RunId> {
     let history = HistoryRecorder::new(Arc::clone(&store), None, None, sql.clone());
-    service.start_linked_run(id, sql, move |event| {
+    service.start_linked_run(id, sql, ExecuteOptions { row_cap }, move |event| {
         history.observe(&event);
         if let Err(err) = on_event.send(event) {
             tracing::warn!("a run event could not be delivered: {err}");

@@ -1,13 +1,14 @@
 //! Linked queries across real databases.
 
 use qs_core::{Column, ConnectionConfig, Engine};
-use qs_drivers::{CancellationToken, ResultSink, RowView, Span, StatementOutcome};
+use qs_drivers::{CancellationToken, ExecuteOptions, ResultSink, RowView, Span, StatementOutcome};
 use qs_federate::{Federation, Source, SourceRead};
 
 #[derive(Default)]
 struct Rows {
     columns: Vec<Column>,
     rows: Vec<Vec<Option<String>>>,
+    capped: bool,
 }
 
 impl ResultSink for Rows {
@@ -22,7 +23,9 @@ impl ResultSink for Rows {
                 .collect(),
         );
     }
-    fn statement_finished(&mut self, _: StatementOutcome) {}
+    fn statement_finished(&mut self, outcome: StatementOutcome) {
+        self.capped = outcome.capped;
+    }
 }
 
 fn sqlite(dir: &tempfile::TempDir, name: &str, setup: &str) -> Source {
@@ -42,7 +45,12 @@ fn sqlite(dir: &tempfile::TempDir, name: &str, setup: &str) -> Source {
 async fn run(federation: &Federation, sql: &str) -> (Rows, Vec<SourceRead>) {
     let mut rows = Rows::default();
     let reads = federation
-        .run(sql, &mut rows, &CancellationToken::new())
+        .run(
+            sql,
+            ExecuteOptions { row_cap: None },
+            &mut rows,
+            &CancellationToken::new(),
+        )
         .await
         .unwrap_or_else(|e| panic!("{sql}: {e}"));
     (rows, reads)
@@ -135,6 +143,24 @@ async fn pushes_columns_filters_and_limits_down() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn stops_at_the_row_cap_and_says_so() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let federation = Federation::open(two_sqlites(&dir)).await.expect("opens");
+    let mut rows = Rows::default();
+    federation
+        .run(
+            "SELECT * FROM app.main.events, crm.main.accounts",
+            ExecuteOptions { row_cap: Some(5) },
+            &mut rows,
+            &CancellationToken::new(),
+        )
+        .await
+        .expect("runs");
+    assert_eq!(rows.rows.len(), 5);
+    assert!(rows.capped);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn counts_nulls_and_timestamps() {
     let dir = tempfile::tempdir().expect("temp dir");
     let federation = Federation::open(two_sqlites(&dir)).await.expect("opens");
@@ -156,6 +182,7 @@ async fn names_what_is_wrong() {
     let error = federation
         .run(
             "SELECT * FROM crm.main.nope",
+            ExecuteOptions { row_cap: None },
             &mut rows,
             &CancellationToken::new(),
         )
@@ -165,6 +192,7 @@ async fn names_what_is_wrong() {
     let error = federation
         .run(
             "DELETE FROM crm.main.accounts",
+            ExecuteOptions { row_cap: None },
             &mut rows,
             &CancellationToken::new(),
         )
@@ -177,7 +205,12 @@ async fn names_what_is_wrong() {
         "INSERT INTO crm.main.accounts VALUES (4, 'x', NULL)",
     ] {
         federation
-            .run(sql, &mut rows, &CancellationToken::new())
+            .run(
+                sql,
+                ExecuteOptions { row_cap: None },
+                &mut rows,
+                &CancellationToken::new(),
+            )
             .await
             .expect_err(sql);
     }
