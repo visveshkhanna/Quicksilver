@@ -173,6 +173,79 @@ async fn queries_read_mask_personal_columns_and_show_in_the_app() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn linked_queries_join_sources_agents_may_read() {
+    let w = world(AgentAccess::ReadOnly).await;
+    let out = w
+        .agents
+        .call(
+            "run_linked_query",
+            args(json!({
+                "sources": [
+                    { "connection": "shop", "alias": "crm" },
+                    { "connection": "shop", "alias": "sales" }
+                ],
+                "sql": "select c.name, c.email, sum(o.total) as spent from crm.main.customers c join sales.main.orders o on o.customer_id = c.id group by c.name, c.email order by c.name",
+                "title": "Spend per customer"
+            })),
+            "Claude Code",
+        )
+        .await
+        .expect("runs");
+    assert_eq!(out["total_rows"], 2);
+    assert_eq!(out["rows"][0]["name"], "Ada");
+    assert_eq!(out["rows"][0]["email"], "•••• (masked: personal data)");
+    let reads = out["sources_read"].as_array().expect("reads");
+    assert_eq!(reads.len(), 2);
+    assert_eq!(reads[1]["alias"], "sales");
+    assert_eq!(reads[1]["rows"], 3);
+
+    let activity = lock(&w.seen.activity).clone();
+    let linked = activity[0].linked.as_ref().expect("a linked activity");
+    assert_eq!(linked[1].alias, "sales");
+    assert_eq!(
+        activity[0].result_ids.len(),
+        1,
+        "the app shows the same result"
+    );
+    let history = w
+        .store
+        .state()
+        .history(&qs_store::HistoryQuery::default())
+        .expect("history");
+    assert_eq!(history[0].source.as_deref(), Some("Claude Code"));
+
+    // A connection agents may not use cannot be a source.
+    let refused = w
+        .agents
+        .call(
+            "run_linked_query",
+            args(json!({
+                "sources": [
+                    { "connection": "shop", "alias": "crm" },
+                    { "connection": "secret", "alias": "other" }
+                ],
+                "sql": "select 1"
+            })),
+            "Claude Code",
+        )
+        .await
+        .expect_err("secret is off");
+    assert!(refused.to_string().contains("secret"), "{refused}");
+    // And a linked query never writes.
+    w.agents
+        .call(
+            "run_linked_query",
+            args(json!({
+                "sources": [{ "connection": "shop", "alias": "crm" }],
+                "sql": "delete from crm.main.orders"
+            })),
+            "Claude Code",
+        )
+        .await
+        .expect_err("read only");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn writes_are_refused_by_the_tool_and_by_the_database() {
     let w = world(AgentAccess::ReadOnly).await;
     let refused = w

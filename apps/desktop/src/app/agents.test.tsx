@@ -160,6 +160,7 @@ describe('AI agents', () => {
         rows: 3,
         elapsedMs: 12,
         error: null,
+        linked: null,
       }),
     )
     const tab = useApp.getState().tabs.find((t) => t.agent === 'Claude Code')
@@ -179,12 +180,34 @@ describe('AI agents', () => {
         rows: 0,
         elapsedMs: 1,
         error: 'column "x" does not exist',
+        linked: null,
       }),
     )
     const again = useApp.getState().tabs.filter((t) => t.agent === 'Claude Code')
     expect(again).toHaveLength(1)
     expect(again[0]?.sql.split('\n\n')).toHaveLength(2)
     expect(again[0]?.run?.status).toBe('failed')
+    // A linked query shows with its sources; the next plain one drops them.
+    const sources = [
+      { profileId: 'pg', database: 'quicksilver_dev', alias: 'prod' },
+      { profileId: 'pg', database: 'analytics', alias: 'stats' },
+    ]
+    await act(() =>
+      showAgentActivity({
+        agent: 'Claude Code',
+        title: null,
+        profileId: 'pg',
+        database: null,
+        sql: 'select 3 from prod.public.people join stats.public.visits using (id)',
+        resultIds: [],
+        rows: 0,
+        elapsedMs: 1,
+        error: null,
+        linked: sources,
+      }),
+    )
+    const linked = useApp.getState().tabs.find((t) => t.agent === 'Claude Code')
+    expect(linked?.linked).toEqual(sources)
   })
 
   it('runs a proposed write only when approved', async () => {

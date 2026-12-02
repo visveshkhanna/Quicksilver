@@ -1277,6 +1277,8 @@ export async function showAgentActivity(activity: AgentActivity) {
   updateTab(id, {
     profileId: activity.profileId,
     database: activity.database,
+    // A linked query shows as one: its sources above the agent's text.
+    linked: activity.linked,
     sql,
     cursor: sql.length,
     view: 'results',
@@ -1300,7 +1302,7 @@ export async function showAgentActivity(activity: AgentActivity) {
       sources: null,
     },
   })
-  persistTab({ ...current, sql }, false)
+  persistTab({ ...current, sql, linked: activity.linked }, false)
   historyChanged()
 }
 

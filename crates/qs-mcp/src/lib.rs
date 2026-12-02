@@ -81,6 +81,9 @@ pub struct Activity {
     pub elapsed_ms: u64,
     /// Why it failed, if it did.
     pub error: Option<String>,
+    /// Set for a linked query: the sources it read. `profile_id` is then the
+    /// first source's, and `database` is unused.
+    pub linked: Option<Vec<qs_store::LinkedSource>>,
 }
 
 /// An agent asking to show something in the app.

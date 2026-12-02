@@ -101,6 +101,36 @@ pub const TOOLS: &[ToolSpec] = &[
         },
     },
     ToolSpec {
+        name: "run_linked_query",
+        title: "Run one query across several databases",
+        description: "Runs one read-only query that joins tables from different connections or databases (Postgres with SQLite, prod with analytics…). Give each source an alias and write its tables as alias.schema.table (SQLite: alias.main.table). The SQL is the query engine's, close to PostgreSQL. Each source is read on a read-only connection, sent only the columns and simple filters the query needs; the joins run in Quicksilver. The user sees the query live in Quicksilver.",
+        read_only: true,
+        rule: Rule::Queries,
+        params: || {
+            (
+                json!({
+                    "sources": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "connection": connection(),
+                                "database": database(),
+                                "alias": { "type": "string", "description": "The name the query uses for this source: lower-case letters, digits and _." }
+                            },
+                            "required": ["connection", "alias"]
+                        }
+                    },
+                    "sql": { "type": "string" },
+                    "max_rows": { "type": "integer", "minimum": 1, "maximum": MAX_ROWS, "description": "Rows to return (default 200)." },
+                    "title": { "type": "string", "description": "What the query is for, shown to the user." }
+                }),
+                &["sources", "sql"],
+            )
+        },
+    },
+    ToolSpec {
         name: "explain_query",
         title: "Explain a query",
         description: "The engine's plan for a query, without running it: the steps, their estimated costs and rows (Postgres), to spot sequential scans and missing indexes.",
@@ -227,6 +257,7 @@ impl Agents {
                 )
                 .await
             }
+            "run_linked_query" => self.run_linked(&args, agent).await,
             "explain_query" => self.explain(&args).await,
             "show_in_app" => self.show_in_app(&args, agent),
             "search_history" => self.search_history(&args),
@@ -540,6 +571,7 @@ impl Agents {
             rows,
             elapsed_ms,
             error: error.as_ref().map(ToString::to_string),
+            linked: None,
         });
         if let Some(err) = error {
             return Err(err);
@@ -550,6 +582,161 @@ impl Agents {
             rows,
             elapsed_ms,
         })
+    }
+
+    /// Opens the sources (each read-only, each checked against what agents
+    /// may do there), runs the query once, and closes them.
+    async fn run_linked(&self, args: &Args, agent: &str) -> Result<Value> {
+        let Some(Value::Array(wanted)) = args.0.get("sources") else {
+            return Err(Error::config("sources must list at least one source"));
+        };
+        if wanted.is_empty() {
+            return Err(Error::config("sources must list at least one source"));
+        }
+        let sql = args.required("sql")?;
+        let rows = args
+            .number("max_rows")
+            .unwrap_or(DEFAULT_ROWS)
+            .clamp(1, self.max_rows());
+        let mut sources = Vec::new();
+        let mut linked = Vec::new();
+        let mut see_personal = true;
+        for item in wanted {
+            let item = Args(item.as_object().cloned().unwrap_or_default());
+            let allowed = self.connection(&item.required("connection")?)?;
+            let alias = item.required("alias")?;
+            let database = item.text("database");
+            let mut config = qs_service::saved::connection_config(
+                &self.store_arc(),
+                &allowed.profile.id,
+                database.clone(),
+                None,
+            )
+            .await
+            .map_err(|err| match err {
+                Error::PasswordNeeded { .. } => Error::config(format!(
+                    "{} needs a password Quicksilver has not saved; connect to it in Quicksilver once, then try again",
+                    allowed.profile.fields.name
+                )),
+                other => other,
+            })?;
+            config.read_only = true;
+            see_personal &= allowed.profile.fields.agents_see_personal;
+            linked.push(qs_store::LinkedSource {
+                profile_id: allowed.profile.id.clone(),
+                database,
+                alias: alias.clone(),
+            });
+            sources.push(qs_service::linked::source(alias, config));
+        }
+        let open = self.service().open_linked(sources).await?;
+        let ran = self
+            .execute_linked(agent, open.id, &linked, &sql, args.text("title"))
+            .await;
+        self.service().close_linked(open.id);
+        let (last, reads, elapsed_ms) = ran?;
+        let info = self.service().result_info(last)?;
+        let take = rows.min(info.rows);
+        let all: Vec<usize> = (0..info.columns.len()).collect();
+        let text = self
+            .service()
+            .copy_rows(last, 0, take, &all, CopyFormat::Json)?;
+        let mut data: Value = serde_json::from_str(&text).unwrap_or(Value::Array(Vec::new()));
+        // Personal data shows only when every source allows it.
+        let masked = if see_personal {
+            Vec::new()
+        } else {
+            mask(&mut data, info.columns.iter().map(|c| c.name.as_str()))
+        };
+        Ok(json!({
+            "columns": info.columns.iter().map(|c| json!({ "name": c.name, "type": c.db_type })).collect::<Vec<_>>(),
+            "rows": data,
+            "total_rows": info.rows,
+            "truncated": info.rows > take,
+            "capped_at": if info.rows >= APP_ROWS { Some(APP_ROWS) } else { None },
+            "masked_columns": masked,
+            "sources_read": reads.iter().map(|r| json!({ "alias": r.alias, "rows": r.rows, "statements": r.statements })).collect::<Vec<_>>(),
+            "elapsed_ms": elapsed_ms,
+            "note": "The user can see this query and its full result in Quicksilver.",
+        }))
+    }
+
+    /// Runs a linked query with the timeout, records it in history under
+    /// `agent`, and tells the app. Returns its result, what each source
+    /// read, and how long it took.
+    async fn execute_linked(
+        &self,
+        agent: &str,
+        id: qs_service::linked::LinkedId,
+        linked: &[qs_store::LinkedSource],
+        sql: &str,
+        title: Option<String>,
+    ) -> Result<(ResultId, Vec<qs_service::linked::SourceRead>, u64)> {
+        let history =
+            qs_service::saved::HistoryRecorder::new(self.store_arc(), None, None, sql.to_owned())
+                .by(agent);
+        let (done, mut finished) = tokio::sync::mpsc::unbounded_channel();
+        let started = Instant::now();
+        let run = self.service().start_linked_run(
+            id,
+            sql.to_owned(),
+            ExecuteOptions {
+                row_cap: Some(APP_ROWS),
+            },
+            move |event: RunEvent| {
+                history.observe(&event);
+                let _ = done.send(event);
+            },
+        )?;
+        let mut result = None;
+        let mut reads = Vec::new();
+        let mut rows = 0;
+        let outcome = tokio::time::timeout(QUERY_TIMEOUT, async {
+            while let Some(event) = finished.recv().await {
+                match event {
+                    RunEvent::ResultStarted { result_id, .. } => result = Some(result_id),
+                    RunEvent::StatementFinished { outcome, .. } => rows = outcome.rows_returned,
+                    RunEvent::SourcesRead { sources } => reads = sources,
+                    RunEvent::Finished { .. } => return None,
+                    RunEvent::Failed { error, .. } => return Some(error),
+                    _ => {}
+                }
+            }
+            None
+        })
+        .await;
+        let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let error = match outcome {
+            Err(_) => {
+                self.service().cancel(run);
+                Some(Error::query(format!(
+                    "the query was stopped after {} seconds",
+                    QUERY_TIMEOUT.as_secs()
+                )))
+            }
+            Ok(error) => error,
+        };
+        self.app().activity(Activity {
+            agent: agent.to_owned(),
+            title,
+            profile_id: linked
+                .first()
+                .map(|l| l.profile_id.clone())
+                .unwrap_or_default(),
+            database: None,
+            sql: sql.to_owned(),
+            result_ids: result.into_iter().collect(),
+            rows,
+            elapsed_ms,
+            error: error.as_ref().map(ToString::to_string),
+            linked: Some(linked.to_vec()),
+        });
+        if let Some(err) = error {
+            return Err(err);
+        }
+        let result =
+            result.ok_or_else(|| Error::internal("the linked query returned no result"))?;
+        Ok((result, reads, elapsed_ms))
     }
 
     async fn explain(&self, args: &Args) -> Result<Value> {
