@@ -52,13 +52,15 @@ pub struct Source {
     pub config: ConnectionConfig,
 }
 
-/// What a run read from one source.
+/// What one run read from one source.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SourceStats {
-    /// Scans sent.
-    pub scans: u64,
+pub struct SourceRead {
+    /// The source's alias.
+    pub alias: String,
     /// Rows read.
     pub rows: u64,
+    /// The scans sent, in order.
+    pub statements: Vec<String>,
 }
 
 /// A source's read-only connections, opened as scans need them.
@@ -66,7 +68,6 @@ struct Pool {
     source: Source,
     engine: Engine,
     idle: Mutex<Vec<Connection>>,
-    scans: AtomicU64,
     rows: AtomicU64,
     /// Every scan sent, newest last, for EXPLAIN and the run's summary.
     sent: Mutex<Vec<String>>,
@@ -111,6 +112,8 @@ fn dialect(engine: Engine) -> Dialect {
 pub struct Federation {
     context: SessionContext,
     pools: Vec<Arc<Pool>>,
+    /// One run at a time, so each run's [`SourceRead`]s are its own.
+    running: tokio::sync::Mutex<()>,
 }
 
 impl Federation {
@@ -148,7 +151,6 @@ impl Federation {
                 source: source.clone(),
                 engine,
                 idle: Mutex::new(vec![connection]),
-                scans: AtomicU64::new(0),
                 rows: AtomicU64::new(0),
                 sent: Mutex::new(Vec::new()),
             });
@@ -176,11 +178,31 @@ impl Federation {
             }
             pools.push(pool);
         }
-        Ok(Federation { context, pools })
+        Ok(Federation {
+            context,
+            pools,
+            running: tokio::sync::Mutex::new(()),
+        })
     }
 
-    /// Runs one query, streaming its result into `sink` as statement 0.
+    /// Runs one query, streaming its result into `sink` as statement 0, and
+    /// says what it read from each source.
     pub async fn run(
+        &self,
+        sql: &str,
+        sink: &mut dyn ResultSink,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<SourceRead>> {
+        let _running = self.running.lock().await;
+        for pool in &self.pools {
+            pool.rows.store(0, Ordering::Relaxed);
+            pool.sent.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        }
+        self.stream(sql, sink, cancel).await?;
+        Ok(self.reads())
+    }
+
+    async fn stream(
         &self,
         sql: &str,
         sink: &mut dyn ResultSink,
@@ -201,7 +223,12 @@ impl Federation {
         let schema = frame.schema().as_arrow().clone();
         sink.columns(schema.fields().iter().map(|f| column_of(f)).collect());
         let mut stream = frame.execute_stream().await.map_err(query_error)?;
-        let options = FormatOptions::new().with_null("");
+        // Dates and times read as the servers write them.
+        let options = FormatOptions::new()
+            .with_null("")
+            .with_date_format(Some("%Y-%m-%d"))
+            .with_timestamp_format(Some("%Y-%m-%d %H:%M:%S%.f"))
+            .with_timestamp_tz_format(Some("%Y-%m-%d %H:%M:%S%.f%:z"));
         let mut rows = 0u64;
         loop {
             let batch = tokio::select! {
@@ -254,19 +281,13 @@ impl Federation {
         )
     }
 
-    /// What each source has been sent and has returned so far.
-    pub fn stats(&self) -> Vec<(String, SourceStats, Vec<String>)> {
+    fn reads(&self) -> Vec<SourceRead> {
         self.pools
             .iter()
-            .map(|p| {
-                (
-                    p.source.alias.clone(),
-                    SourceStats {
-                        scans: p.scans.load(Ordering::Relaxed),
-                        rows: p.rows.load(Ordering::Relaxed),
-                    },
-                    p.sent.lock().unwrap_or_else(|e| e.into_inner()).clone(),
-                )
+            .map(|p| SourceRead {
+                alias: p.source.alias.clone(),
+                rows: p.rows.load(Ordering::Relaxed),
+                statements: p.sent.lock().unwrap_or_else(|e| e.into_inner()).clone(),
             })
             .collect()
     }
@@ -704,7 +725,6 @@ impl PartitionStream for ScanStream {
         let sql = self.sql.clone();
         let schema = self.schema.clone();
         let columns = self.columns.clone();
-        pool.scans.fetch_add(1, Ordering::Relaxed);
         pool.sent
             .lock()
             .unwrap_or_else(|e| e.into_inner())

@@ -2,7 +2,7 @@
 
 use qs_core::{Column, ConnectionConfig, Engine};
 use qs_drivers::{CancellationToken, ResultSink, RowView, Span, StatementOutcome};
-use qs_federate::{Federation, Source};
+use qs_federate::{Federation, Source, SourceRead};
 
 #[derive(Default)]
 struct Rows {
@@ -39,13 +39,17 @@ fn sqlite(dir: &tempfile::TempDir, name: &str, setup: &str) -> Source {
     }
 }
 
-async fn run(federation: &Federation, sql: &str) -> Rows {
+async fn run(federation: &Federation, sql: &str) -> (Rows, Vec<SourceRead>) {
     let mut rows = Rows::default();
-    federation
+    let reads = federation
         .run(sql, &mut rows, &CancellationToken::new())
         .await
         .unwrap_or_else(|e| panic!("{sql}: {e}"));
-    rows
+    (rows, reads)
+}
+
+fn read<'a>(reads: &'a [SourceRead], alias: &str) -> &'a SourceRead {
+    reads.iter().find(|r| r.alias == alias).expect("source")
 }
 
 fn texts(rows: &Rows) -> Vec<String> {
@@ -85,7 +89,7 @@ fn two_sqlites(dir: &tempfile::TempDir) -> Vec<Source> {
 async fn joins_and_aggregates_across_two_databases() {
     let dir = tempfile::tempdir().expect("temp dir");
     let federation = Federation::open(two_sqlites(&dir)).await.expect("opens");
-    let rows = run(
+    let (rows, _) = run(
         &federation,
         "SELECT a.email, count(*) AS n, sum(e.amount) AS total
            FROM crm.main.accounts a JOIN app.main.events e ON e.account_id = a.id
@@ -104,43 +108,44 @@ async fn joins_and_aggregates_across_two_databases() {
 async fn pushes_columns_filters_and_limits_down() {
     let dir = tempfile::tempdir().expect("temp dir");
     let federation = Federation::open(two_sqlites(&dir)).await.expect("opens");
-    let rows = run(
+    let (rows, reads) = run(
         &federation,
         "SELECT kind FROM app.main.events WHERE account_id = 1 AND amount > 5 LIMIT 5",
     )
     .await;
     assert_eq!(texts(&rows), ["buy"]);
-    let stats = federation.stats();
-    let (_, app, sent) = stats.iter().find(|(a, ..)| a == "app").expect("app");
-    let scan = sent.last().expect("a scan");
+    let app = read(&reads, "app");
+    let scan = app.statements.last().expect("a scan");
     assert!(scan.contains("\"account_id\" = 1"), "{scan}");
     assert!(scan.contains("\"amount\" > 5"), "{scan}");
     assert!(!scan.contains("\"at\""), "only needed columns: {scan}");
     assert_eq!(app.rows, 1, "the source filtered the rows");
 
     // Text comparisons other than equality stay here (collations differ).
-    run(
+    let (_, reads) = run(
         &federation,
         "SELECT email FROM crm.main.accounts WHERE email > 'b'",
     )
     .await;
-    let stats = federation.stats();
-    let (_, _, sent) = stats.iter().find(|(a, ..)| a == "crm").expect("crm");
-    assert!(!sent.last().expect("scan").contains("WHERE"));
+    assert!(!read(&reads, "crm").statements[0].contains("WHERE"));
+    assert!(
+        read(&reads, "app").statements.is_empty(),
+        "each run counts its own"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn counts_nulls_and_timestamps() {
     let dir = tempfile::tempdir().expect("temp dir");
     let federation = Federation::open(two_sqlites(&dir)).await.expect("opens");
-    let rows = run(&federation, "SELECT count(*) FROM app.main.events").await;
+    let (rows, _) = run(&federation, "SELECT count(*) FROM app.main.events").await;
     assert_eq!(texts(&rows), ["4"]);
-    let rows = run(
+    let (rows, _) = run(
         &federation,
         "SELECT max(at), count(plan) FROM app.main.events, crm.main.accounts WHERE id = 1",
     )
     .await;
-    assert_eq!(texts(&rows), ["2026-02-01T09:30:00|4"]);
+    assert_eq!(texts(&rows), ["2026-02-01 09:30:00|4"]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -197,7 +202,7 @@ async fn postgres_with_sqlite() {
         config: ConnectionConfig::from_url(&url).expect("url"),
     };
     let federation = Federation::open(vec![pg, notes]).await.expect("opens");
-    let rows = run(
+    let (rows, reads) = run(
         &federation,
         "SELECT a.id, a.email, a.created_at, f.flag, sum(o.total) AS spent
            FROM prod.sales.accounts a
@@ -216,8 +221,7 @@ async fn postgres_with_sqlite() {
         spent.split_once('.').is_some_and(|(_, f)| f.len() == 2),
         "{spent}"
     );
-    let stats = federation.stats();
-    let (_, _, sent) = stats.iter().find(|(a, ..)| a == "prod").expect("prod");
+    let sent = &read(&reads, "prod").statements;
     assert!(
         sent.iter().any(|s| s.contains("\"status\" = 'paid'")),
         "{sent:?}"

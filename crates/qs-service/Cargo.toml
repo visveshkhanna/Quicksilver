@@ -12,6 +12,7 @@ publish = false
 ts-rs.workspace = true
 qs-core.workspace = true
 qs-drivers.workspace = true
+qs-federate.workspace = true
 qs-io.workspace = true
 qs-net.workspace = true
 qs-sql.workspace = true
@@ -24,6 +25,7 @@ tracing.workspace = true
 tempfile = "3.27"
 
 [dev-dependencies]
+rusqlite.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
 
 [lints]

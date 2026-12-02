@@ -958,3 +958,112 @@ async fn a_columns_frequent_values_come_most_frequent_first() {
         .expect("no values");
     assert!(none.is_empty());
 }
+
+// --- Linked queries ------------------------------------------------------------
+
+fn sqlite_file(dir: &std::path::Path, name: &str, setup: &str) -> ConnectionConfig {
+    let path = dir.join(format!("{name}.db"));
+    rusqlite::Connection::open(&path)
+        .expect("creates")
+        .execute_batch(setup)
+        .expect("sets up");
+    let mut config = ConnectionConfig::new(Engine::Sqlite);
+    config.path = Some(path);
+    config
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_linked_run_joins_sources_and_says_what_each_read() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let crm = sqlite_file(
+        dir.path(),
+        "crm",
+        "CREATE TABLE accounts (id INTEGER, email TEXT); INSERT INTO accounts VALUES (1, 'a@x'), (2, 'b@x');",
+    );
+    let app = sqlite_file(
+        dir.path(),
+        "app",
+        "CREATE TABLE events (account_id INTEGER, kind TEXT); INSERT INTO events VALUES (2, 'buy'), (2, 'buy'), (3, 'buy');",
+    );
+    let service = Service::new();
+    let info = service
+        .open_linked(vec![linked::source("crm", crm), linked::source("app", app)])
+        .await
+        .expect("opens");
+    assert_eq!(info.sources.len(), 2);
+    assert_eq!(info.sources[0].database.as_deref(), Some("main"));
+
+    let (events, sink) = recorder();
+    let run = service
+        .start_linked_run(
+            info.id,
+            "SELECT a.email, count(*) AS n FROM crm.main.accounts a JOIN app.main.events e ON e.account_id = a.id GROUP BY a.email".into(),
+            sink,
+        )
+        .expect("starts");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !events
+        .lock()
+        .expect("lock")
+        .iter()
+        .any(|e| matches!(e, RunEvent::Finished { .. } | RunEvent::Failed { .. }))
+    {
+        assert!(Instant::now() < deadline, "run {run} did not finish");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let events = events.lock().expect("lock").clone();
+    let result = events
+        .iter()
+        .find_map(|e| match e {
+            RunEvent::ResultStarted { result_id, .. } => Some(*result_id),
+            _ => None,
+        })
+        .expect("a result");
+    let tsv = service
+        .copy_rows(result, 0, 10, &[0, 1], CopyFormat::Tsv { header: false })
+        .expect("copies");
+    assert_eq!(tsv, "b@x\t2\n");
+    let reads = events
+        .iter()
+        .find_map(|e| match e {
+            RunEvent::SourcesRead { sources } => Some(sources.clone()),
+            _ => None,
+        })
+        .expect("sources read");
+    assert_eq!(
+        reads
+            .iter()
+            .map(|r| (r.alias.as_str(), r.rows))
+            .collect::<Vec<_>>(),
+        [("crm", 2), ("app", 3)]
+    );
+    assert!(
+        service.edit_target(result).await.is_err(),
+        "linked rows cannot be edited"
+    );
+
+    service.close_linked(info.id);
+    assert!(
+        service
+            .start_linked_run(info.id, "SELECT 1".into(), |_| {})
+            .is_err()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn linked_sources_need_plain_unique_names() {
+    let service = Service::new();
+    let error = service
+        .open_linked(vec![linked::source("Prod", memory())])
+        .await
+        .expect_err("upper case");
+    assert!(error.to_string().contains("lower-case"), "{error}");
+    let error = service
+        .open_linked(vec![
+            linked::source("a", memory()),
+            linked::source("a", memory()),
+        ])
+        .await
+        .expect_err("duplicate");
+    assert!(error.to_string().contains("two sources"), "{error}");
+}

@@ -4563,10 +4563,12 @@ version = "0.1.0"
 dependencies = [
  "qs-core",
  "qs-drivers",
+ "qs-federate",
  "qs-io",
  "qs-net",
  "qs-sql",
  "qs-store",
+ "rusqlite",
  "serde",
  "serde_json",
  "tempfile",

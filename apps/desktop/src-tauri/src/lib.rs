@@ -5,6 +5,7 @@ mod agents;
 mod bridge;
 mod commands;
 mod import;
+mod linked;
 mod logs;
 mod saved;
 
@@ -214,6 +215,10 @@ pub fn run() {
             commands::create_sqlite_file,
             commands::sample_database,
             commands::statement_at,
+            linked::open_linked,
+            linked::run_linked,
+            linked::explain_linked,
+            linked::close_linked,
             saved::store_notices,
             saved::list_profiles,
             saved::create_profile,

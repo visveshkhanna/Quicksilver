@@ -10,6 +10,7 @@
 
 pub mod create;
 pub mod edit;
+pub mod linked;
 pub mod sample;
 pub mod saved;
 pub mod store;
@@ -217,6 +218,11 @@ pub enum RunEvent {
         )]
         elapsed: Duration,
     },
+    /// What a linked query read from each source; just before `Finished`.
+    SourcesRead {
+        /// One entry per source, in the order they were added.
+        sources: Vec<linked::SourceRead>,
+    },
     /// A statement failed, or the run was cancelled. Nothing after it ran.
     Failed {
         /// The statement that failed, if one had started.
@@ -242,7 +248,7 @@ pub struct ResultInfo {
 }
 
 /// The database a connection made with `config` lands in.
-fn effective_database(config: &ConnectionConfig) -> Option<String> {
+pub(crate) fn effective_database(config: &ConnectionConfig) -> Option<String> {
     config.database.clone().or_else(|| match config.engine {
         Engine::Postgres => config.user.clone(),
         Engine::Sqlite => Some("main".to_owned()),
@@ -306,6 +312,8 @@ struct State {
     results: HashMap<ResultId, Arc<ResultStore>>,
     /// The session each result came from, for editing it.
     origins: HashMap<ResultId, SessionId>,
+    /// Open linked queries' sources.
+    linked: HashMap<linked::LinkedId, Arc<qs_federate::Federation>>,
 }
 
 /// Sessions, runs and results. Cheap to clone; clones share everything.
@@ -471,7 +479,7 @@ impl Service {
         let started = Instant::now();
         let mut sink = ServiceSink {
             service: self,
-            session: session_id,
+            session: Some(session_id),
             events: &events,
             index: None,
             current: None,
@@ -809,7 +817,9 @@ impl Service {
 /// Stores rows and turns driver callbacks into [`RunEvent`]s.
 struct ServiceSink<'a, F> {
     service: &'a Service,
-    session: SessionId,
+    /// The session rows come from; `None` for a linked query, whose rows
+    /// cannot be edited.
+    session: Option<SessionId>,
     events: &'a F,
     index: Option<usize>,
     current: Option<(ResultId, Arc<ResultStore>)>,
@@ -834,7 +844,9 @@ impl<F: Fn(RunEvent) + Send + Sync> ResultSink for ServiceSink<'_, F> {
         {
             let mut state = self.service.state();
             state.results.insert(id, store.clone());
-            state.origins.insert(id, self.session);
+            if let Some(session) = self.session {
+                state.origins.insert(id, session);
+            }
         }
         self.current = Some((id, store));
         self.last_progress = Instant::now();
