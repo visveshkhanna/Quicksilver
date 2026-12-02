@@ -1,0 +1,37 @@
+[package]
+name = "qs-federate"
+description = "Linked queries: one SQL query across several databases"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version = "1.95"
+repository.workspace = true
+publish = false
+
+[dependencies]
+qs-core.workspace = true
+qs-sql.workspace = true
+qs-drivers.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+async-trait = "0.1"
+futures = { version = "0.3", default-features = false, features = ["std"] }
+# Only what linked queries use: SQL, and the date, string and regex functions.
+# Its crates are built for size (see `[profile.release.package]` in the
+# workspace manifest).
+datafusion = { version = "56", default-features = false, features = [
+    "sql",
+    "datetime_expressions",
+    "string_expressions",
+    "unicode_expressions",
+    "regex_expressions",
+    "recursive_protection",
+] }
+
+[dev-dependencies]
+tempfile = "3.27"
+rusqlite.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+
+[lints]
+workspace = true

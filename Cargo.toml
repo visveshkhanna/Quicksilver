@@ -20,6 +20,7 @@ qs-store = { path = "crates/qs-store" }
 qs-io = { path = "crates/qs-io" }
 qs-service = { path = "crates/qs-service" }
 qs-mcp = { path = "crates/qs-mcp" }
+qs-federate = { path = "crates/qs-federate" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -67,3 +68,93 @@ opt-level = 2
 codegen-units = 1
 lto = "thin"
 strip = true
+
+# The linked-query engine (DataFusion and Arrow, in qs-federate) is built for
+# size: at full speed it would triple the app. Everything else stays at the
+# default opt-level 3.
+[profile.release.package.arrow]
+opt-level = "s"
+[profile.release.package.arrow-arith]
+opt-level = "s"
+[profile.release.package.arrow-array]
+opt-level = "s"
+[profile.release.package.arrow-buffer]
+opt-level = "s"
+[profile.release.package.arrow-cast]
+opt-level = "s"
+[profile.release.package.arrow-cmp]
+opt-level = "s"
+[profile.release.package.arrow-csv]
+opt-level = "s"
+[profile.release.package.arrow-data]
+opt-level = "s"
+[profile.release.package.arrow-ipc]
+opt-level = "s"
+[profile.release.package.arrow-json]
+opt-level = "s"
+[profile.release.package.arrow-ord]
+opt-level = "s"
+[profile.release.package.arrow-row]
+opt-level = "s"
+[profile.release.package.arrow-schema]
+opt-level = "s"
+[profile.release.package.arrow-select]
+opt-level = "s"
+[profile.release.package.arrow-string]
+opt-level = "s"
+[profile.release.package.datafusion]
+opt-level = "s"
+[profile.release.package.datafusion-catalog]
+opt-level = "s"
+[profile.release.package.datafusion-catalog-listing]
+opt-level = "s"
+[profile.release.package.datafusion-common]
+opt-level = "s"
+[profile.release.package.datafusion-common-runtime]
+opt-level = "s"
+[profile.release.package.datafusion-datasource]
+opt-level = "s"
+[profile.release.package.datafusion-datasource-arrow]
+opt-level = "s"
+[profile.release.package.datafusion-datasource-csv]
+opt-level = "s"
+[profile.release.package.datafusion-datasource-json]
+opt-level = "s"
+[profile.release.package.datafusion-execution]
+opt-level = "s"
+[profile.release.package.datafusion-expr]
+opt-level = "s"
+[profile.release.package.datafusion-expr-common]
+opt-level = "s"
+[profile.release.package.datafusion-functions]
+opt-level = "s"
+[profile.release.package.datafusion-functions-aggregate]
+opt-level = "s"
+[profile.release.package.datafusion-functions-aggregate-common]
+opt-level = "s"
+[profile.release.package.datafusion-functions-nested]
+opt-level = "s"
+[profile.release.package.datafusion-functions-table]
+opt-level = "s"
+[profile.release.package.datafusion-functions-window]
+opt-level = "s"
+[profile.release.package.datafusion-functions-window-common]
+opt-level = "s"
+[profile.release.package.datafusion-optimizer]
+opt-level = "s"
+[profile.release.package.datafusion-physical-expr]
+opt-level = "s"
+[profile.release.package.datafusion-physical-expr-adapter]
+opt-level = "s"
+[profile.release.package.datafusion-physical-expr-common]
+opt-level = "s"
+[profile.release.package.datafusion-physical-optimizer]
+opt-level = "s"
+[profile.release.package.datafusion-physical-plan]
+opt-level = "s"
+[profile.release.package.datafusion-pruning]
+opt-level = "s"
+[profile.release.package.datafusion-session]
+opt-level = "s"
+[profile.release.package.datafusion-sql]
+opt-level = "s"
