@@ -7,9 +7,11 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+#[cfg(unix)]
 use std::time::Duration;
 
 /// How long the login shell may take to say its `PATH`.
+#[cfg(unix)]
 const SHELL_TIMEOUT: Duration = Duration::from_secs(5);
 
 static SEARCH: OnceLock<Vec<PathBuf>> = OnceLock::new();
@@ -127,12 +129,11 @@ pub fn path_value() -> std::ffi::OsString {
     std::env::join_paths(search_path()).unwrap_or_default()
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
     #[test]
-    #[cfg(unix)]
     fn finds_programs_by_name_and_skips_plain_files() {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().expect("dir");
