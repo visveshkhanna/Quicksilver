@@ -4,6 +4,7 @@
     "connections",
     "import-connections",
     "running-queries",
+    "linked-queries",
     "results-grid",
     "finding-things",
     "editing-rows",

@@ -25,6 +25,7 @@ A fast, native client for PostgreSQL and SQLite on macOS, Windows and Linux. A m
 ## Why Quicksilver
 
 - **Fast with big results.** A canvas grid pages rows from Rust, so a million rows scroll like ten, and results too large for memory spill to disk.
+- **One query across databases.** Join a PostgreSQL table with a SQLite file, or production with analytics, in a linked query: each database is read through a read-only connection and sent only the columns and filters it needs.
 - **Keyboard first.** `⌘K` switches database from any connection, `⌘P` finds any table in any database, `⌘⇧P` runs any command. Hold `⌘` to see every button's shortcut, and rebind any of them.
 - **Nothing changes until you have read it.** Edits collect in a draft. Rust writes every statement, checks it against the catalog, shows it to you, and runs it in one transaction.
 - **AI agents, with you in control.** Claude Code, Cursor and other agents query your databases through Quicksilver's built-in MCP server: read-only unless you approve a change, and every query they run shows up live in the app.
@@ -84,7 +85,7 @@ claude mcp add --transport http quicksilver http://127.0.0.1:47817/c/claude-code
         <li><b>Read-only, enforced by the database.</b> Agent reads run on a session the database itself keeps read-only.</li>
         <li><b>Writes need approval.</b> An agent proposes; you read every statement and approve or decline.</li>
         <li><b>Personal data masked</b> (emails, phones, tokens) unless you allow it.</li>
-        <li><b>Twelve tools</b>: connections, table search, describe, related tables, queries, explain, show in the app, history, favourites and proposed writes.</li>
+        <li><b>Thirteen tools</b>: connections, table search, describe, related tables, queries (across databases too), explain, show in the app, history, favourites and proposed writes.</li>
         <li><b>You know who is calling.</b> Each agent gets its own address, and the app lists every one that connected.</li>
       </ul>
     </td>

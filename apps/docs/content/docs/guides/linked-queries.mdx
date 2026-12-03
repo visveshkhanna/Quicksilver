@@ -1,0 +1,62 @@
+---
+title: Linked queries
+description: Join tables from different databases, and different engines, in one query.
+---
+
+A linked query reads several databases at once: a PostgreSQL table joined with a SQLite file, production with analytics, one server with another. Quicksilver reads each database through a read-only connection of its own and runs the joins itself, so nothing needs to be set up on the servers.
+
+```sql
+SELECT a.email, f.flag, sum(o.total) AS spent
+  FROM prod.sales.accounts a
+  JOIN notes.main.flags f ON f.account_id = a.id
+  LEFT JOIN prod.sales.orders o ON o.account_id = a.id AND o.status = 'paid'
+ GROUP BY a.email, f.flag
+```
+
+## Open one
+
+- Click the link button beside **+** in the tab strip, press `Mod+Shift+J`, or run **New linked query** from the command palette.
+- The new tab starts with the front tab's database as its first source.
+- **Add source** above the editor opens the database picker: every connection and database Quicksilver knows, as in `Mod+K`.
+
+## Sources and their names
+
+Each source is a connection and a database under a short name, its *alias*. Tables are written `alias.schema.table`; a SQLite file's schema is `main`.
+
+- A source is named after its connection, or after the database when it is not the connection's own: `prod_pg`, `analytics`.
+- Click a name to rename it. Names are plain SQL names: lower-case letters, digits and `_`, not starting with a digit, and different for each source.
+- The **×** on a source removes it.
+
+The tab keeps its sources across restarts. Deleting a connection removes it from every linked query that reads it.
+
+## Completion
+
+Completion knows every source:
+
+- after `FROM` and `JOIN`, the sources' tables as `alias.schema.table`;
+- after `alias.`, that source's schemas, and after `alias.schema.`, its tables;
+- columns, operators and values in conditions, read through each source's own connection.
+
+## Run
+
+`Mod+Enter`, **Run** and **Explain** work as in any tab. Before the first run, each source connects as a tab would, so a connection without a saved password asks for it once. The sources stay open while the tab is, and open again when they change.
+
+- **Only reads.** A linked query is one `SELECT` (or `WITH … SELECT`). `INSERT`, `UPDATE`, `DELETE`, `CREATE` and `SET` are refused, whatever the connections' modes.
+- **Only what is needed is read.** Each source is sent a plain `SELECT` of the columns the query uses, with the conditions it can check itself: equality, `IN`, `IS NULL` and number ranges. Text ordering (`>`, `<` on text) and everything else is checked in Quicksilver, because databases sort text differently. Every statement sent is generated and checked in Rust before it runs.
+- **The row cap applies.** A result stops at 100,000 rows, and says so, as in any tab.
+- **What each source read** is in the results header: `Read prod 48,210 · notes 1,204`. Hover a source to see the statements it was sent.
+- **Rows are read-only**: they can come from several databases, so they cannot be edited.
+
+## Explain
+
+**Explain** shows, for each source, exactly the statements it would be sent, then the query engine's plan. Nothing runs. It is the place to check that a query narrows each source before pulling rows across the network.
+
+## The SQL
+
+Linked queries run on [Apache DataFusion](https://datafusion.apache.org), whose SQL is close to PostgreSQL's: joins of every kind, `GROUP BY`, window functions, `WITH`, `UNION`, and the usual string, date and regular-expression functions. Functions particular to one database (a Postgres extension, SQLite's `json_each`) are not available, since the query runs outside it.
+
+Values keep their types: numbers stay numbers, `numeric(12,2)` stays an exact decimal, and dates and times read as the servers write them.
+
+## AI agents
+
+Agents can run linked queries too, with the `run_linked_query` tool: every source must be one agents may use, each is read-only, and the query shows up live in the agent's tab with its sources. See [AI agents](/docs/guides/ai-agents).

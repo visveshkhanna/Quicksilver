@@ -6,6 +6,25 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Linked queries: one query across several databases.** Open one with
+  the link button beside +, `Mod+Shift+J` or the command palette, add
+  sources (each a connection and database under an alias), and join them
+  as `alias.schema.table`, across engines too. Each source is read through
+  a read-only connection and sent only the columns and simple conditions
+  the query needs, generated and checked in Rust; the joins run in
+  Quicksilver on Apache DataFusion. The results header says how many rows
+  each source returned, Explain shows exactly what each would be sent,
+  completion knows every source, and the row cap applies as in any tab.
+- **Agents can run linked queries** with the new `run_linked_query` MCP
+  tool, on connections they may use, read-only, shown live in Quicksilver.
+
+### Changed
+
+- Typing in the editor updates its tab once per keystroke instead of
+  twice.
+
 ## [0.1.0] - 2026-11-30
 
 The first release: a fast, keyboard-first database client for PostgreSQL and
