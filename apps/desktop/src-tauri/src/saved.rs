@@ -7,8 +7,8 @@ use std::sync::Arc;
 use qs_core::{ConnectionConfig, Error};
 use qs_service::{Service, SessionId, SessionInfo, saved};
 use qs_store::{
-    Buffer, CatalogEntry, HistoryEntry, HistoryQuery, Note, NoteFields, Notice, PasswordChange,
-    Profile, ProfileFields, QueryFields, SavedQuery, Store, now_ms,
+    Buffer, CatalogEntry, HistoryEntry, HistoryQuery, Link, LinkEnd, Note, NoteFields, Notice,
+    PasswordChange, Profile, ProfileFields, QueryFields, SavedQuery, Store, now_ms,
 };
 use tauri::State;
 
@@ -181,6 +181,24 @@ pub async fn query_ran(store: State<'_, Arc<Store>>, id: String) -> Result<()> {
 #[tauri::command]
 pub async fn delete_query(store: State<'_, Arc<Store>>, id: String) -> Result<()> {
     store.state().delete_query(&id)
+}
+
+/// Every link between columns of different connections or databases.
+#[tauri::command]
+pub async fn links(store: State<'_, Arc<Store>>) -> Result<Vec<Link>> {
+    store.state().links()
+}
+
+/// Remembers that two columns hold the same values.
+#[tauri::command]
+pub async fn save_link(store: State<'_, Arc<Store>>, from: LinkEnd, to: LinkEnd) -> Result<Link> {
+    store.state().save_link(&from, &to, now_ms())
+}
+
+/// Forgets a link.
+#[tauri::command]
+pub async fn delete_link(store: State<'_, Arc<Store>>, id: i64) -> Result<()> {
+    store.state().delete_link(id)
 }
 
 /// Notes: one connection's, or every connection's (agents' suggestions

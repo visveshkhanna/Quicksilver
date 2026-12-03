@@ -432,6 +432,7 @@ impl Agents {
             "references": keys.iter().filter(|k| k.table == table).map(fk).collect::<Vec<_>>(),
             "referenced_by": keys.iter().filter(|k| k.ref_table == table && k.ref_schema == schema).map(fk).collect::<Vec<_>>(),
             "notes": if self.rules().allows(Rule::Notes) { self.notes_for(&allowed, Some(&format!("{schema}.{table}")))? } else { Vec::new() },
+            "links": self.links_for(&allowed, &schema, &table)?,
         }))
     }
 
@@ -453,6 +454,47 @@ impl Agents {
                 (Some(_), None) => false,
             })
             .map(|n| json!({ "about": n.subject, "database": n.database, "note": n.text }))
+            .collect())
+    }
+
+    /// Columns of `schema.table` the user has linked to columns on other
+    /// connections agents may use: joins for run_linked_query.
+    fn links_for(&self, allowed: &Allowed, schema: &str, table: &str) -> Result<Vec<Value>> {
+        let open = self.allowed();
+        let name = |id: &str| {
+            open.iter()
+                .find(|a| a.profile.id == id)
+                .map(|a| a.profile.fields.name.clone())
+        };
+        let here = |end: &qs_store::LinkEnd| {
+            end.profile_id == allowed.profile.id
+                && end.schema.eq_ignore_ascii_case(schema)
+                && end.table.eq_ignore_ascii_case(table)
+        };
+        Ok(self
+            .store()
+            .state()
+            .links()?
+            .into_iter()
+            .filter_map(|l| {
+                let (mine, other) = if here(&l.from) {
+                    (l.from, l.to)
+                } else if here(&l.to) {
+                    (l.to, l.from)
+                } else {
+                    return None;
+                };
+                Some(json!({
+                    "column": mine.column,
+                    "joins": {
+                        "connection": name(&other.profile_id)?,
+                        "database": other.database,
+                        "table": format!("{}.{}", other.schema, other.table),
+                        "column": other.column,
+                    },
+                    "note": "Join it with run_linked_query.",
+                }))
+            })
             .collect())
     }
 

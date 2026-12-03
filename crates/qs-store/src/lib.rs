@@ -27,8 +27,8 @@ pub use dirs::{Channel, DataDir};
 pub use profiles::{AgentAccess, Auth, Color, Mode, Profile, ProfileBook, ProfileFields};
 pub use secrets::{EncryptedFile, MemorySecrets, Secrets};
 pub use state::{
-    Buffer, CatalogEntry, CatalogObject, HistoryEntry, HistoryQuery, LinkedSource, NewHistoryEntry,
-    Note, NoteFields, ProfileUsage, QueryFields, SavedQuery, State,
+    Buffer, CatalogEntry, CatalogObject, HistoryEntry, HistoryQuery, Link, LinkEnd, LinkedSource,
+    NewHistoryEntry, Note, NoteFields, ProfileUsage, QueryFields, SavedQuery, State,
 };
 
 /// Something the user should hear about from opening the store.

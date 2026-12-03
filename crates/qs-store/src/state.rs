@@ -15,7 +15,7 @@ use crate::files::move_aside;
 use crate::{Notice, Recovered};
 
 /// The schema version this build writes (`PRAGMA user_version`).
-pub const STATE_VERSION: i64 = 5;
+pub const STATE_VERSION: i64 = 6;
 
 /// How many history entries are kept; older ones are dropped.
 pub const HISTORY_LIMIT: i64 = 10_000;
@@ -105,6 +105,25 @@ CREATE TABLE notes (
     updated_ms  INTEGER NOT NULL
 );
 CREATE INDEX notes_by_profile ON notes (profile_id, id);
+";
+
+/// Links: a column of a table on one connection that matches a column of a
+/// table on another, remembered from the joins of linked queries.
+const SCHEMA_V6: &str = "
+CREATE TABLE links (
+    id             INTEGER PRIMARY KEY,
+    from_profile   TEXT NOT NULL,
+    from_database  TEXT,
+    from_schema    TEXT NOT NULL,
+    from_table     TEXT NOT NULL,
+    from_column    TEXT NOT NULL,
+    to_profile     TEXT NOT NULL,
+    to_database    TEXT,
+    to_schema      TEXT NOT NULL,
+    to_table       TEXT NOT NULL,
+    to_column      TEXT NOT NULL,
+    created_ms     INTEGER NOT NULL
+);
 ";
 
 /// One script that was run.
@@ -280,6 +299,41 @@ pub struct Buffer {
     /// Its `profile_id` and `database` are then unused.
     #[serde(default)]
     pub linked: Option<Vec<LinkedSource>>,
+}
+
+/// One side of a [`Link`]: a column of a table in a connection's database.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkEnd {
+    /// The connection.
+    pub profile_id: String,
+    /// The database, or the connection's own.
+    pub database: Option<String>,
+    /// The table's schema (`main` on SQLite).
+    pub schema: String,
+    /// The table.
+    pub table: String,
+    /// The column.
+    pub column: String,
+}
+
+/// Two columns, on different connections or databases, that hold the same
+/// values: a join a linked query can use.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct Link {
+    /// Its id.
+    #[ts(type = "number")]
+    pub id: i64,
+    /// One side.
+    pub from: LinkEnd,
+    /// The other.
+    pub to: LinkEnd,
+    /// When it was saved, in Unix milliseconds.
+    #[ts(type = "number")]
+    pub created_ms: i64,
 }
 
 /// The most text one note may hold.
@@ -521,6 +575,13 @@ impl State {
             self.conn
                 .execute_batch(&format!(
                     "BEGIN; {SCHEMA_V5} PRAGMA user_version = 5; COMMIT;"
+                ))
+                .map_err(Failure::from_sql)?;
+        }
+        if version < 6 {
+            self.conn
+                .execute_batch(&format!(
+                    "BEGIN; {SCHEMA_V6} PRAGMA user_version = 6; COMMIT;"
                 ))
                 .map_err(Failure::from_sql)?;
         }
@@ -855,6 +916,91 @@ impl State {
         Ok(())
     }
 
+    // Links ---------------------------------------------------------------
+
+    /// Every link, oldest first.
+    pub fn links(&self) -> Result<Vec<Link>> {
+        let mut statement = self
+            .conn
+            .prepare_cached(
+                "SELECT id, from_profile, from_database, from_schema, from_table, from_column,
+                        to_profile, to_database, to_schema, to_table, to_column, created_ms
+                 FROM links ORDER BY id",
+            )
+            .map_err(sql_error)?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok(Link {
+                    id: row.get(0)?,
+                    from: LinkEnd {
+                        profile_id: row.get(1)?,
+                        database: row.get(2)?,
+                        schema: row.get(3)?,
+                        table: row.get(4)?,
+                        column: row.get(5)?,
+                    },
+                    to: LinkEnd {
+                        profile_id: row.get(6)?,
+                        database: row.get(7)?,
+                        schema: row.get(8)?,
+                        table: row.get(9)?,
+                        column: row.get(10)?,
+                    },
+                    created_ms: row.get(11)?,
+                })
+            })
+            .map_err(sql_error)?;
+        rows.collect::<rusqlite::Result<_>>().map_err(sql_error)
+    }
+
+    /// Saves a link between two columns, unless it (or its reverse) is
+    /// already saved. Returns the saved one.
+    pub fn save_link(&self, from: &LinkEnd, to: &LinkEnd, now_ms: i64) -> Result<Link> {
+        if from == to {
+            return Err(Error::config("a link joins two different columns"));
+        }
+        if let Some(found) = self
+            .links()?
+            .into_iter()
+            .find(|l| (&l.from == from && &l.to == to) || (&l.from == to && &l.to == from))
+        {
+            return Ok(found);
+        }
+        self.conn
+            .execute(
+                "INSERT INTO links (from_profile, from_database, from_schema, from_table, from_column,
+                                    to_profile, to_database, to_schema, to_table, to_column, created_ms)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                params![
+                    from.profile_id,
+                    from.database,
+                    from.schema,
+                    from.table,
+                    from.column,
+                    to.profile_id,
+                    to.database,
+                    to.schema,
+                    to.table,
+                    to.column,
+                    now_ms
+                ],
+            )
+            .map_err(sql_error)?;
+        let id = self.conn.last_insert_rowid();
+        self.links()?
+            .into_iter()
+            .find(|l| l.id == id)
+            .ok_or_else(|| Error::internal("the link was not saved"))
+    }
+
+    /// Forgets a link.
+    pub fn delete_link(&self, id: i64) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM links WHERE id = ?1", [id])
+            .map_err(sql_error)?;
+        Ok(())
+    }
+
     // Buffers -------------------------------------------------------------
 
     /// Saves a tab's contents.
@@ -1093,6 +1239,11 @@ impl State {
             )
             .map_err(sql_error)?;
         }
+        tx.execute(
+            "DELETE FROM links WHERE from_profile = ?1 OR to_profile = ?1",
+            [profile_id],
+        )
+        .map_err(sql_error)?;
         tx.commit().map_err(sql_error)
     }
 }
@@ -1496,6 +1647,40 @@ mod tests {
         assert_eq!(state.notes(None)?.len(), 1);
         state.forget_profile("p")?;
         assert!(state.notes(None)?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn links_are_saved_once_either_way_round_and_forgotten_with_a_connection() -> Result<()> {
+        let mut state = State::in_memory()?;
+        let end = |profile: &str, table: &str, column: &str| LinkEnd {
+            profile_id: profile.into(),
+            database: None,
+            schema: "public".into(),
+            table: table.into(),
+            column: column.into(),
+        };
+        let users = end("prod", "users", "id");
+        let accounts = end("crm", "accounts", "user_id");
+        let saved = state.save_link(&users, &accounts, 5)?;
+        assert_eq!(
+            (saved.from.clone(), saved.to.clone()),
+            (users.clone(), accounts.clone())
+        );
+        // The same link, either way round, is not saved twice.
+        assert_eq!(state.save_link(&accounts, &users, 6)?.id, saved.id);
+        assert!(state.save_link(&users, &users, 7).is_err());
+        state.save_link(
+            &end("crm", "accounts", "id"),
+            &end("billing", "invoices", "account"),
+            8,
+        )?;
+        assert_eq!(state.links()?.len(), 2);
+        state.forget_profile("prod")?;
+        assert_eq!(state.links()?.len(), 1);
+        let left = state.links()?[0].id;
+        state.delete_link(left)?;
+        assert!(state.links()?.is_empty());
         Ok(())
     }
 

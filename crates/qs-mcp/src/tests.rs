@@ -274,6 +274,37 @@ async fn agents_read_kept_notes_and_suggest_new_ones() {
         )
         .expect("note");
 
+    let secret = w
+        .store
+        .profiles()
+        .into_iter()
+        .find(|p| p.fields.name == "secret")
+        .expect("secret");
+    let end = |profile: &str, table: &str, column: &str| qs_store::LinkEnd {
+        profile_id: profile.into(),
+        database: None,
+        schema: "main".into(),
+        table: table.into(),
+        column: column.into(),
+    };
+    w.store
+        .state()
+        .save_link(
+            &end(&shop.id, "orders", "customer_id"),
+            &end(&shop.id, "customers", "id"),
+            1,
+        )
+        .expect("link");
+    // A link to a connection agents may not use stays hidden.
+    w.store
+        .state()
+        .save_link(
+            &end(&secret.id, "payments", "order_id"),
+            &end(&shop.id, "orders", "id"),
+            1,
+        )
+        .expect("link");
+
     let listed = call("list_connections", json!({})).await.expect("lists");
     assert_eq!(listed["connections"][0]["notes"], 1);
     let described = call(
@@ -286,6 +317,10 @@ async fn agents_read_kept_notes_and_suggest_new_ones() {
         described["notes"][0]["note"],
         "Totals are in pounds, VAT included."
     );
+    let links = described["links"].as_array().expect("links");
+    assert_eq!(links.len(), 1, "{links:?}");
+    assert_eq!(links[0]["column"], "customer_id");
+    assert_eq!(links[0]["joins"]["table"], "main.customers");
 
     let suggested = call(
         "suggest_note",
