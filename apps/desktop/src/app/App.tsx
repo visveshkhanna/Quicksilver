@@ -22,6 +22,7 @@ import { Workspace } from '../features/workspace/Workspace'
 import { listenToAgents, listenToMenu, loadMcp } from '../state/agents'
 import { useApp } from '../state/app'
 import { panelStorage } from '../state/layoutStorage'
+import { loadNotes } from '../state/notes'
 import { startTourOnce } from '../state/onboarding'
 import { useShortcuts } from './commands'
 import { watchHold } from './hold'
@@ -36,6 +37,7 @@ export function App() {
   useEffect(() => watchHold(), [])
   useEffect(() => {
     void loadMcp()
+    void loadNotes()
     return listenToAgents()
   }, [])
   // The app menu's own items (About, Check for Updates).

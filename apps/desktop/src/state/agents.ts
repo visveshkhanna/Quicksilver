@@ -6,6 +6,7 @@ import { isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { create } from 'zustand'
 import * as ipc from '../ipc/commands'
+import type { Note } from '../ipc/store'
 import type {
   AgentAccess,
   AgentActivity,
@@ -26,6 +27,7 @@ import {
   showAgentActivity,
   useApp,
 } from './app'
+import { noteSuggested } from './notes'
 import { checkForUpdate } from './updates'
 
 export const useMcp = create<{ status: McpStatus | null; busy: boolean }>(() => ({
@@ -152,6 +154,10 @@ export function listenToAgents(): () => void {
     listen<AgentClient[]>('agent-clients', (e) => {
       const status = useMcp.getState().status
       if (status) useMcp.setState({ status: { ...status, clients: e.payload } })
+    }),
+    listen<Note>('agent-note', (e) => {
+      noteSuggested(e.payload)
+      say(`${e.payload.source ?? 'An agent'} suggests a note: keep it or dismiss it in Chat or the Inspector`)
     }),
     listen<AgentApproval>('agent-approval', (e) => {
       const dialog = useApp.getState().dialog

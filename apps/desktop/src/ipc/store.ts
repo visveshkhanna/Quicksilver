@@ -10,6 +10,8 @@ import type { ImportResult } from './generated/ImportResult'
 import type { ImportScan } from './generated/ImportScan'
 import type { ImportSource } from './generated/ImportSource'
 import type { ImportSourceInfo } from './generated/ImportSourceInfo'
+import type { Note } from './generated/Note'
+import type { NoteFields } from './generated/NoteFields'
 import type { Notice } from './generated/Notice'
 import type { ParsedUrl } from './generated/ParsedUrl'
 import type { PasswordChange } from './generated/PasswordChange'
@@ -33,6 +35,8 @@ export type { ImportSkipped } from './generated/ImportSkipped'
 export type { ImportSource } from './generated/ImportSource'
 export type { ImportSourceInfo } from './generated/ImportSourceInfo'
 export type { Mode } from './generated/Mode'
+export type { Note } from './generated/Note'
+export type { NoteFields } from './generated/NoteFields'
 export type { Notice } from './generated/Notice'
 export type { ParsedUrl } from './generated/ParsedUrl'
 export type { PasswordChange } from './generated/PasswordChange'
@@ -128,6 +132,18 @@ export const reorderQueries = (ids: string[]): Promise<void> => invoke('reorder_
 export const queryRan = (id: string): Promise<void> => invoke('query_ran', { id })
 
 export const deleteQuery = (id: string): Promise<void> => invoke('delete_query', { id })
+
+/** Notes: one connection's, or every connection's (agents' suggestions included). */
+export const notes = (profileId: string | null = null): Promise<Note[]> => invoke('notes', { profileId })
+
+/** Saves a note the user wrote or changed; it is the user's, and kept. */
+export const saveNote = (fields: NoteFields): Promise<Note> => invoke('save_note', { fields })
+
+/** Keeps a note an agent suggested. */
+export const keepNote = (id: number): Promise<void> => invoke('keep_note', { id })
+
+/** Deletes a note, or dismisses a suggestion. */
+export const deleteNote = (id: number): Promise<void> => invoke('delete_note', { id })
 
 export const buffers = (): Promise<Buffer[]> => invoke('buffers')
 

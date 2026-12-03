@@ -22,6 +22,7 @@ import {
   stopAnswer,
   useChat,
 } from '../../state/chat'
+import { WaitingSuggestions } from '../notes/Notes'
 import { Markdown } from './Markdown'
 
 /** What each Quicksilver tool did, in words. */
@@ -85,6 +86,7 @@ export function ChatPanel() {
               {error}
             </p>
           )}
+          <WaitingSuggestions />
           <Composer />
         </>
       )}

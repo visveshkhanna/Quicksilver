@@ -12,6 +12,8 @@ import type {
   ImportCandidate,
   ImportResult,
   ImportScan,
+  Note,
+  NoteFields,
   Notice,
   Profile,
   ProfileFields,
@@ -202,6 +204,8 @@ export function fakeBackend({
   agentClients = [] as AgentClient[],
   /** The agents the chat panel finds. */
   chatAgents = CHAT_AGENTS,
+  /** Notes saved before, suggestions included. */
+  notes: savedNotes = [] as Note[],
 } = {}) {
   const calls: Call[] = []
   const buffers = new Map<string, unknown>()
@@ -223,6 +227,8 @@ export function fakeBackend({
       saveFavourites: true,
       openTabs: true,
       proposeWrites: true,
+      notes: true,
+      suggestNotes: true,
       maxRows: 1000,
     },
     clients: agentClients,
@@ -233,6 +239,7 @@ export function fakeBackend({
   const dead = new Set<number>()
   let nextId = 100
   const results = new Map<number, Result>()
+  let notes = [...savedNotes]
   /** Open chats, by id. */
   const chats = new Map<number, { send: (event: ChatEvent) => void; started: boolean }>()
   /** Open linked queries: their sources' aliases. */
@@ -528,6 +535,32 @@ export function fakeBackend({
         }, 0)
         return runId
       }
+      case 'notes':
+        return notes.filter((n) => args.profileId == null || n.profileId === args.profileId)
+      case 'save_note': {
+        const f = args.fields as NoteFields
+        if (f.text.trim() === '') throw { kind: 'config', message: 'a note needs some text' }
+        const old = notes.find((n) => n.id === f.id)
+        const note: Note = {
+          id: old?.id ?? nextId++,
+          profileId: f.profileId,
+          database: f.database,
+          subject: f.subject?.trim() || null,
+          text: f.text.trim(),
+          source: old?.source ?? null,
+          kept: true,
+          createdMs: old?.createdMs ?? 1,
+          updatedMs: 2,
+        }
+        notes = [...notes.filter((n) => n.id !== note.id), note]
+        return note
+      }
+      case 'keep_note':
+        notes = notes.map((n) => (n.id === args.id ? { ...n, kept: true } : n))
+        return null
+      case 'delete_note':
+        notes = notes.filter((n) => n.id !== args.id)
+        return null
       case 'chat_agents':
         return chatAgents
       case 'chat_start': {

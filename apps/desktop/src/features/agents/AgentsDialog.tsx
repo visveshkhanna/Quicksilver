@@ -120,6 +120,12 @@ const RULES: { key: Exclude<keyof AgentRules, 'maxRows'>; title: string; text: s
     title: 'Propose changes',
     text: 'On connections set to ask for writes. Nothing runs until you approve it.',
   },
+  { key: 'notes', title: 'Read your notes', text: 'What you have noted about connections and tables.' },
+  {
+    key: 'suggestNotes',
+    title: 'Suggest notes',
+    text: 'Something worth remembering; you keep it or dismiss it.',
+  },
 ]
 
 type Section = 'access' | 'agents' | 'setup'

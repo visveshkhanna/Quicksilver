@@ -5,6 +5,7 @@ import { keysFor } from '../../keymap/keymap'
 import { loadNode, type NodeRef, nodeKey, profileById, showSide, togglePanel, useApp } from '../../state/app'
 import { ChatPanel } from '../chat/ChatPanel'
 import { HistoryPanel } from '../history/HistoryPanel'
+import { NotesSection } from '../notes/Notes'
 
 /** The right panel: the inspector or the history, picked by the tabs at its top. */
 export function SidePanel() {
@@ -173,6 +174,13 @@ function NodeDetails({ node }: { node: NodeRef }) {
           </div>
         ))}
       </dl>
+      {(node.kind === 'connection' || node.kind === 'database' || node.kind === 'object') && (
+        <NotesSection
+          profileId={node.profileId}
+          database={node.kind === 'connection' ? null : node.database}
+          subject={node.kind === 'object' ? `${node.schema}.${node.object.name}` : null}
+        />
+      )}
       {node.kind === 'object' && loaded?.status === 'ready' && loaded.columns && (
         <section aria-label="Columns" className="mt-4">
           <h3 className="m-0 mb-1 text-[11px] font-semibold tracking-wide text-muted uppercase">
