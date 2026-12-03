@@ -205,6 +205,15 @@ export const COMMANDS: readonly Command[] = [
     run: () => setTheme(theme),
   })),
   {
+    id: 'show-chat',
+    title: 'Chat with your agent',
+    enabled: always,
+    run: () => {
+      showSide('chat')
+      setTimeout(() => document.getElementById('chat-input')?.focus(), 0)
+    },
+  },
+  {
     id: 'show-history',
     title: 'History and favourites',
     enabled: always,

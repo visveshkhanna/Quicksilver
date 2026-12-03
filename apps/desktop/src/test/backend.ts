@@ -3,6 +3,7 @@
 // commands the flows use, and records every call.
 
 import { mockIPC } from '@tauri-apps/api/mocks'
+import type { AgentStatus, ChatEvent } from '../ipc/chat'
 import engines from '../ipc/generated/engines.json'
 import type {
   CatalogEntry,
@@ -146,6 +147,50 @@ function fakeHistory(history: HistoryEntry[], q: HistoryQuery): HistoryEntry[] {
   return list.filter((h) => q.beforeId == null || h.id < q.beforeId).slice(0, q.limit ?? 100)
 }
 
+/** The agents the fake finds: Claude Code ready, Codex signed out, the rest missing. */
+export const CHAT_AGENTS: AgentStatus[] = [
+  {
+    kind: 'claudeCode',
+    name: 'Claude Code',
+    path: '/usr/local/bin/claude',
+    version: '2.1.334 (Claude Code)',
+    signedIn: true,
+    loginCommand: 'claude auth login',
+    installUrl: 'https://docs.claude.com/en/docs/claude-code/setup',
+    supported: true,
+  },
+  {
+    kind: 'codex',
+    name: 'Codex',
+    path: '/usr/local/bin/codex',
+    version: 'codex-cli 0.170.0',
+    signedIn: false,
+    loginCommand: 'codex login',
+    installUrl: 'https://github.com/openai/codex',
+    supported: false,
+  },
+  {
+    kind: 'gemini',
+    name: 'Gemini CLI',
+    path: null,
+    version: null,
+    signedIn: null,
+    loginCommand: 'gemini',
+    installUrl: 'https://github.com/google-gemini/gemini-cli',
+    supported: false,
+  },
+  {
+    kind: 'cursor',
+    name: 'Cursor',
+    path: null,
+    version: null,
+    signedIn: null,
+    loginCommand: 'cursor-agent login',
+    installUrl: 'https://cursor.com/cli',
+    supported: false,
+  },
+]
+
 export function fakeBackend({
   profiles = [] as Profile[],
   catalog = [] as CatalogEntry[],
@@ -155,6 +200,8 @@ export function fakeBackend({
   tourSeen = true,
   /** Agents that have connected before. */
   agentClients = [] as AgentClient[],
+  /** The agents the chat panel finds. */
+  chatAgents = CHAT_AGENTS,
 } = {}) {
   const calls: Call[] = []
   const buffers = new Map<string, unknown>()
@@ -186,12 +233,14 @@ export function fakeBackend({
   const dead = new Set<number>()
   let nextId = 100
   const results = new Map<number, Result>()
+  /** Open chats, by id. */
+  const chats = new Map<number, { send: (event: ChatEvent) => void; started: boolean }>()
   /** Open linked queries: their sources' aliases. */
   const linked = new Map<number, string[]>()
-  const sendTo = (channel: unknown) => {
+  const sendTo = <T = RunEvent>(channel: unknown) => {
     const id = (channel as { id: number }).id
     let index = 0
-    return (message: RunEvent) =>
+    return (message: T) =>
       (
         window as unknown as { __TAURI_INTERNALS__: { runCallback: (id: number, data: unknown) => void } }
       ).__TAURI_INTERNALS__.runCallback(id, { index: index++, message })
@@ -479,6 +528,53 @@ export function fakeBackend({
         }, 0)
         return runId
       }
+      case 'chat_agents':
+        return chatAgents
+      case 'chat_start': {
+        const id = nextId++
+        chats.set(id, { send: sendTo<ChatEvent>(args.onEvent), started: false })
+        return id
+      }
+      case 'chat_send': {
+        const chat = chats.get(args.id as number)
+        if (!chat) throw { kind: 'config', message: 'this chat has ended; start a new one' }
+        const text = args.text as string
+        setTimeout(() => {
+          if (!chat.started) {
+            chat.started = true
+            chat.send({ event: 'started', session: 'session-1', model: 'claude-sonnet' })
+          }
+          if (/fail/i.test(text)) {
+            chat.send({ event: 'turnFinished', error: 'the agent could not answer' })
+            return
+          }
+          chat.send({ event: 'thinking', text: 'The user wants customers.' })
+          chat.send({ event: 'text', text: 'Let me count them.' })
+          chat.send({ event: 'toolStarted', id: 't1', name: 'run_query' })
+          chat.send({
+            event: 'toolInput',
+            id: 't1',
+            input: JSON.stringify({ connection: 'prod-pg', sql: 'select count(*) from customers' }),
+          })
+          chat.send({
+            event: 'toolFinished',
+            id: 't1',
+            ok: true,
+            output: JSON.stringify({ total_rows: 3, rows: [] }),
+          })
+          chat.send({
+            event: 'text',
+            text: '\n\nThere are **3** customers:\n\n| name | city |\n| --- | --- |\n| Ada | London |\n| Grace | New York |\n\n```sql\nselect name, city from customers\n```',
+          })
+          chat.send({ event: 'turnFinished', error: null })
+        }, 0)
+        return null
+      }
+      case 'chat_interrupt':
+        return null
+      case 'chat_close':
+        chats.delete(args.id as number)
+        return null
       case 'open_linked': {
         const sources = args.sources as { profileId: string; database: string | null; alias: string }[]
         const missing = sources.find((l) => !profiles.some((p) => p.id === l.profileId))

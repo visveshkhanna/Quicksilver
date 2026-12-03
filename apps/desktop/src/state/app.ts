@@ -234,7 +234,7 @@ export type Selection =
   | { kind: 'row'; columns: Column[]; row: (string | null)[]; position?: number }
   | { kind: 'node'; node: NodeRef }
 
-export type SidePanel = 'inspector' | 'history'
+export type SidePanel = 'inspector' | 'history' | 'chat'
 
 export type State = {
   ready: boolean
@@ -382,7 +382,7 @@ export async function boot() {
     folders: folders ?? [],
     collapsedFolders: collapsedFolders ?? [],
     theme: theme ?? 'system',
-    side: side === 'history' ? 'history' : 'inspector',
+    side: side === 'history' || side === 'chat' ? side : 'inspector',
     favourites,
   })
   applyTheme(theme ?? 'system')

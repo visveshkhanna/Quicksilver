@@ -3,6 +3,7 @@ import { Icon } from '../../app/icons'
 import { HoldHint, shortcutLabel } from '../../app/Kbd'
 import { keysFor } from '../../keymap/keymap'
 import { loadNode, type NodeRef, nodeKey, profileById, showSide, togglePanel, useApp } from '../../state/app'
+import { ChatPanel } from '../chat/ChatPanel'
 import { HistoryPanel } from '../history/HistoryPanel'
 
 /** The right panel: the inspector or the history, picked by the tabs at its top. */
@@ -10,7 +11,8 @@ export function SidePanel() {
   const side = useApp((s) => s.side)
   const keys = useApp((s) => shortcutLabel(keysFor('toggle-inspector', s.overrides)))
   const historyKeys = useApp((s) => shortcutLabel(keysFor('show-history', s.overrides)))
-  const name = side === 'inspector' ? 'Inspector' : 'History'
+  const chatKeys = useApp((s) => shortcutLabel(keysFor('show-chat', s.overrides)))
+  const name = side === 'inspector' ? 'Inspector' : side === 'history' ? 'History' : 'Chat'
   return (
     <aside className="flex h-full flex-col bg-panel" aria-label={name}>
       <div className="flex h-8 shrink-0 items-center gap-0.5 border-b border-border pr-1.5 pl-1.5 text-[12px]">
@@ -26,6 +28,14 @@ export function SidePanel() {
           >
             History
           </SideTab>
+          <SideTab
+            on={side === 'chat'}
+            onClick={() => showSide('chat')}
+            hint="show-chat"
+            title={chatKeys ? `Chat with your agent (${chatKeys})` : 'Chat with your agent'}
+          >
+            Chat
+          </SideTab>
         </div>
         <button
           type="button"
@@ -37,7 +47,7 @@ export function SidePanel() {
           <Icon name="close" className="size-3" />
         </button>
       </div>
-      {side === 'inspector' ? <Inspector /> : <HistoryPanel />}
+      {side === 'inspector' ? <Inspector /> : side === 'history' ? <HistoryPanel /> : <ChatPanel />}
     </aside>
   )
 }
