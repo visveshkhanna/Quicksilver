@@ -1,0 +1,45 @@
+---
+title: Chat and notes
+description: Ask about your data in a chat with the agent you already have, and keep notes it learns from.
+---
+
+The **Chat** panel talks to the coding agent you already have, signed in with your own account and plan. Quicksilver never asks for an API key or a login: it starts the agent installed on your computer and lets it work through Quicksilver's tools only.
+
+## Open it
+
+Press `Mod+L`, or click **Chat** at the top of the right panel, beside Inspector and History.
+
+The panel looks for the agents on your computer and whether each is signed in. Chat works with **Claude Code** today; Codex, Gemini CLI and Cursor are detected and show as coming soon, until Quicksilver can hold each of them to its own tools.
+
+- **Not installed:** the panel lists the agents and where to get them. Install one, then **Look again**.
+- **Signed out:** the panel shows the command that signs in (`claude auth login`), with **Copy**. Run it in a terminal, then **Look again**.
+
+## What the agent can do
+
+The agent works through the same [MCP tools](/docs/guides/ai-agents#what-agents-can-do) as any agent you connect, with the same rules:
+
+- It sees only the connections you let agents use, set per connection under **Agents** in the title bar. If you have opened none to agents, it tells you so.
+- It reads on sessions the database keeps read-only. A change goes through `propose_write`: you read every statement and approve or decline it.
+- Every query it runs opens live in a tab of its own, and is kept in history under its name.
+- It runs with **no other tools**: no files, no shell, no web, none of your other MCP servers, none of your settings or hooks, in an empty folder of Quicksilver's own.
+
+The chat reaches Quicksilver through a tool server of its own, on this computer only, with a key made for this run. It works whether or not the server for external agents is on.
+
+## Talk
+
+Type a question and press `Enter` (`Shift+Enter` for a new line). The first message starts the chat and tells the agent where you are: the front tab's connection and database, a [linked query](/docs/guides/linked-queries)'s sources, or the table the tab shows. The chip beside the agent's name shows it.
+
+- Answers stream in. **Thinking** folds away.
+- Each tool call is one line: what it did, where, and how many rows came back. Open it to see the SQL and what the tool returned.
+- SQL in an answer has **Insert** (into the editor, at the cursor), **Run** (in a new tab, on the front tab's database or linked sources) and **Copy**.
+- **Stop** ends the answer in progress; the chat carries on. **New chat** starts again.
+
+## Notes
+
+Notes are what is worth knowing about a connection, a database or a table: what `status = 3` means, a table that is slow without a date filter, the join that works. Agents read them before they guess.
+
+- **Write one:** select a connection, database or table in the navigator; the Inspector shows its notes, with **+ Add**, **Edit** and **Delete**.
+- **Agents suggest them:** when an agent learns something worth keeping, it suggests a note. The suggestion waits above the chat's composer, and with the table in the Inspector, saying who suggested it and about what: **Keep**, **Edit** (keeps your version) or **Dismiss**. Agents do not read a suggestion until you keep it.
+- **Agents read them:** the chat is told the notes about the connections in view; any agent reads them with `read_notes`, and `describe_table` includes a table's.
+
+Notes stay on your computer, in Quicksilver's state database. Never put a password in one. Two rules under **Agents → What agents may do** turn reading and suggesting notes off.

@@ -85,7 +85,8 @@ claude mcp add --transport http quicksilver http://127.0.0.1:47817/c/claude-code
         <li><b>Read-only, enforced by the database.</b> Agent reads run on a session the database itself keeps read-only.</li>
         <li><b>Writes need approval.</b> An agent proposes; you read every statement and approve or decline.</li>
         <li><b>Personal data masked</b> (emails, phones, tokens) unless you allow it.</li>
-        <li><b>Thirteen tools</b>: connections, table search, describe, related tables, queries (across databases too), explain, show in the app, history, favourites and proposed writes.</li>
+        <li><b>Fifteen tools</b>: connections, table search, describe, related tables, queries (across databases too), explain, show in the app, history, favourites, notes and proposed writes.</li>
+        <li><b>Chat in the app</b> with your own Claude Code (<code>⌘L</code>), through the same tools, and notes it learns for you to keep.</li>
         <li><b>You know who is calling.</b> Each agent gets its own address, and the app lists every one that connected.</li>
       </ul>
     </td>

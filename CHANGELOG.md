@@ -19,6 +19,17 @@ All notable changes are recorded here. The format follows
   completion knows every source, and the row cap applies as in any tab.
 - **Agents can run linked queries** with the new `run_linked_query` MCP
   tool, on connections they may use, read-only, shown live in Quicksilver.
+- **Chat with your own agent** (`Mod+L`, or Chat in the right panel).
+  Quicksilver starts the Claude Code you already have, signed in with your
+  own account, and lets it use Quicksilver's tools only: no files, shell
+  or other servers. It is told where you are, every query it runs opens in
+  a tab, changes wait for your approval, and SQL in an answer can be
+  inserted into the editor or run. Codex, Gemini CLI and Cursor are
+  detected, with chat through them to come.
+- **Notes** about connections, databases and tables, in the Inspector.
+  Agents read them (`read_notes`, and in `describe_table`) and suggest new
+  ones (`suggest_note`), which wait for you to keep or dismiss; two new
+  rules turn either off.
 
 ### Changed
 
