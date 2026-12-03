@@ -276,7 +276,8 @@ function inFromList(tokens: Token[], index: number): boolean {
 
 /** The table joined by the `JOIN … ON` whose ON is at `index`. */
 function joinedBefore(tokens: Token[], index: number): TableRef | null {
-  for (let i = index - 1; i >= 0 && i >= index - 6; i--) {
+  // `JOIN catalog.schema.table AS alias ON` is at most 8 tokens back.
+  for (let i = index - 1; i >= 0 && i >= index - 8; i--) {
     if (isWord(tokens[i], 'JOIN')) {
       return tablesInScope(tokens.slice(i, index))[0] ?? null
     }

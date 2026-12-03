@@ -35,6 +35,7 @@ import type {
 import type { Overrides } from '../keymap/keymap'
 import { setEngines } from '../lib/engines'
 import { type Target, targetKey } from '../lib/target'
+import { noticeJoins } from './links'
 import { forgetTourOffer } from './onboarding'
 
 /**
@@ -148,6 +149,8 @@ export type Dialog =
   | { kind: 'switcher' }
   /** Adds a source to linked query tab `tabId`. */
   | { kind: 'addSource'; tabId: string }
+  /** The links between linked query tab `tabId`'s sources. */
+  | { kind: 'links'; tabId: string }
   | { kind: 'goto' }
   | { kind: 'palette' }
   | { kind: 'shortcuts' }
@@ -1581,6 +1584,8 @@ async function runScript(
             elapsedMs: event.elapsedMs,
             results: r.results.map((res) => ({ ...res, done: true })),
           }))
+          // Joins across sources it used that are worth remembering.
+          if (tab.linked) noticeJoins(tab.id, script, tab.linked)
           void refreshCounts(tab.id)
           void loadEditTargets(tab.id)
           historyChanged()

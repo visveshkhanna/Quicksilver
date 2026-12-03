@@ -38,7 +38,12 @@ export type SchemaSource = {
   foreignKeys(schema: string, catalog?: string): Promise<ForeignKey[]>
   /** A column's most frequent values, as text; asks the server once. */
   values(schema: string, table: string, column: string, catalog?: string): Promise<string[]>
+  /** In a linked query, the saved links between its sources' columns. */
+  links?(): { a: LinkSide; b: LinkSide }[]
 }
+
+/** One side of a saved link, by the source's alias. */
+export type LinkSide = { catalog: string; schema: string; table: string; column: string }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
@@ -134,6 +139,28 @@ async function joinConditions(
         )
         .join(' AND ')
       options.push({ label, type: 'keyword', detail: key.name ?? 'foreign key', boost: 10 })
+    }
+  }
+  // Saved links join tables of different sources.
+  const at = (side: LinkSide, t: SchemaTable) =>
+    t.catalog !== undefined &&
+    same(side.catalog, t.catalog) &&
+    same(side.schema, t.schema) &&
+    same(side.table, t.name)
+  for (const { a, b } of source.links?.() ?? []) {
+    for (const other of scope) {
+      if (other.start === joined.start) continue
+      const target = resolve(source, other)
+      if (!target) continue
+      const [mine, theirs] =
+        at(a, table) && at(b, target) ? [a, b] : at(b, table) && at(a, target) ? [b, a] : []
+      if (!mine || !theirs) continue
+      options.push({
+        label: `${ident(refName(joined))}.${ident(mine.column)} = ${ident(refName(other))}.${ident(theirs.column)}`,
+        type: 'keyword',
+        detail: 'link',
+        boost: 10,
+      })
     }
   }
   return options

@@ -2,7 +2,7 @@ import { CompletionContext } from '@codemirror/autocomplete'
 import { EditorState } from '@codemirror/state'
 import { describe, expect, it } from 'vitest'
 import type { ColumnInfo, ForeignKey } from '../../ipc/types'
-import { type SchemaSource, schemaCompletion } from './completion'
+import { completeSql, type SchemaSource, schemaCompletion } from './completion'
 
 const col = (name: string, pk: number | null = null): ColumnInfo => ({
   name,
@@ -176,5 +176,30 @@ describe('keyword completion', () => {
 
   it('keeps columns ahead of keywords where a name belongs', async () => {
     expect((await best('select * from sales.orders where a|'))[0]).toBe('account_id')
+  })
+})
+
+describe('links', () => {
+  it('offers a saved link as the condition joining two sources', async () => {
+    const linked: SchemaSource = {
+      defaultSchema: '\u0000',
+      dialect: 'postgres',
+      tables: () => [
+        { catalog: 'prod', schema: 'public', name: 'users', kind: 'table' },
+        { catalog: 'crm', schema: 'main', name: 'accounts', kind: 'table' },
+      ],
+      columns: async () => [],
+      foreignKeys: async () => [],
+      values: async () => [],
+      links: () => [
+        {
+          a: { catalog: 'crm', schema: 'main', table: 'accounts', column: 'user_id' },
+          b: { catalog: 'prod', schema: 'public', table: 'users', column: 'id' },
+        },
+      ],
+    }
+    const sql = 'select * from prod.public.users u join crm.main.accounts a on '
+    const result = await completeSql(linked, sql, sql.length, true)
+    expect(result?.options.map((o) => o.label)).toContain('a.user_id = u.id')
   })
 })

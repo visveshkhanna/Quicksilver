@@ -79,6 +79,13 @@ describe('wantAt', () => {
     expect(at('select "My T".| from "My T"').want).toMatchObject({ kind: 'member', qualifier: 'My T' })
   })
 
+  it('finds the joined table of a linked query, three parts and alias', () => {
+    expect(at('select * from prod.public.users u join crm.main.accounts as a on |').want).toMatchObject({
+      kind: 'joinCondition',
+      table: { catalog: 'crm', schema: 'main', name: 'accounts', alias: 'a' },
+    })
+  })
+
   it('keeps the whole path before the dot, for a linked query', () => {
     expect(at('select * from prod.sales.|').want).toMatchObject({
       kind: 'member',

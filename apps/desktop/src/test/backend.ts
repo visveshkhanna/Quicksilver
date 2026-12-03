@@ -12,6 +12,8 @@ import type {
   ImportCandidate,
   ImportResult,
   ImportScan,
+  Link,
+  LinkEnd,
   Note,
   NoteFields,
   Notice,
@@ -240,6 +242,7 @@ export function fakeBackend({
   let nextId = 100
   const results = new Map<number, Result>()
   let notes = [...savedNotes]
+  let links: Link[] = []
   /** Open chats, by id. */
   const chats = new Map<number, { send: (event: ChatEvent) => void; started: boolean }>()
   /** Open linked queries: their sources' aliases. */
@@ -535,6 +538,16 @@ export function fakeBackend({
         }, 0)
         return runId
       }
+      case 'links':
+        return links
+      case 'save_link': {
+        const link: Link = { id: nextId++, from: args.from as LinkEnd, to: args.to as LinkEnd, createdMs: 1 }
+        links = [...links, link]
+        return link
+      }
+      case 'delete_link':
+        links = links.filter((l) => l.id !== args.id)
+        return null
       case 'notes':
         return notes.filter((n) => args.profileId == null || n.profileId === args.profileId)
       case 'save_note': {

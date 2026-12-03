@@ -6,6 +6,7 @@ import * as ipc from '../../ipc/commands'
 import type { ColumnInfo, ForeignKey } from '../../ipc/types'
 import { engineInfo } from '../../lib/engines'
 import { ensureSession, profileById, type Tab, useApp } from '../../state/app'
+import { linksAmong, useLinks } from '../../state/links'
 import type { SchemaSource, SchemaTable } from './completion'
 
 const TABLE_KINDS = new Set(['table', 'view', 'materializedView', 'foreignTable'])
@@ -103,6 +104,11 @@ function linkedSource(linked: NonNullable<Tab['linked']>): SchemaSource {
     foreignKeys: async (schema, catalog) => (await of(catalog)?.foreignKeys(schema)) ?? [],
     values: async (schema, table, column, catalog) =>
       (await of(catalog)?.values(schema, table, column)) ?? [],
+    links: () =>
+      linksAmong(useLinks.getState().links, linked).map(({ link, from, to }) => ({
+        a: { catalog: from, schema: link.from.schema, table: link.from.table, column: link.from.column },
+        b: { catalog: to, schema: link.to.schema, table: link.to.table, column: link.to.column },
+      })),
   }
 }
 

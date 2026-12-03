@@ -29,6 +29,7 @@ import {
   useApp,
 } from '../../state/app'
 import { panelStorage } from '../../state/layoutStorage'
+import { dismissJoin, linksAmong, rememberJoin, useLinks } from '../../state/links'
 import { TableDesigner } from '../create/TableDesigner'
 import { FilterEditor } from '../editor/FilterEditor'
 import { SqlEditor } from '../editor/SqlEditor'
@@ -441,6 +442,10 @@ function FilterBar({ tab }: { tab: Tab }) {
  * query uses for it (click to rename), and Add source.
  */
 function SourcesBar({ tab, sources }: { tab: Tab; sources: LinkedSource[] }) {
+  const links = useLinks((s) => s.links)
+  const all = useLinks((s) => s.suggestions)
+  const linked = linksAmong(links, sources)
+  const suggestions = all[tab.id] ?? []
   return (
     <div
       role="toolbar"
@@ -457,6 +462,42 @@ function SourcesBar({ tab, sources }: { tab: Tab; sources: LinkedSource[] }) {
       {sources.length === 1 && (
         <span className="text-[11px] text-muted">Add another database to join across them.</span>
       )}
+      {linked.length > 0 && (
+        <button
+          type="button"
+          onClick={() => openDialog({ kind: 'links', tabId: tab.id })}
+          title="Joins between these sources Quicksilver remembers"
+          className="ml-auto flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted hover:bg-raised hover:text-fg"
+        >
+          <Icon name="link" className="size-3" />
+          {linked.length} link{linked.length === 1 ? '' : 's'}
+        </button>
+      )}
+      {suggestions.map((suggestion) => (
+        <div
+          key={suggestion.text}
+          className="flex w-full items-center gap-2 rounded border border-accent/40 bg-accent/8 px-2 py-1 text-[12px]"
+        >
+          <Icon name="link" className="size-3 shrink-0 text-accent" />
+          <span className="min-w-0 flex-1 truncate">
+            Remember this join for next time?{' '}
+            <span className="font-mono text-[11px]" title={suggestion.text}>
+              {suggestion.text}
+            </span>
+          </span>
+          <Button small kind="primary" onClick={() => void rememberJoin(tab.id, suggestion)}>
+            Remember
+          </Button>
+          <button
+            type="button"
+            aria-label="Not this one"
+            onClick={() => dismissJoin(tab.id, suggestion)}
+            className="grid size-5 place-items-center rounded text-muted hover:bg-raised hover:text-fg"
+          >
+            <Icon name="close" className="size-3" />
+          </button>
+        </div>
+      ))}
     </div>
   )
 }

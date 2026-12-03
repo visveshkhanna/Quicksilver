@@ -22,6 +22,7 @@ import {
   setTabText,
   useApp,
 } from '../state/app'
+import { resetLinks, useLinks } from '../state/links'
 import { databaseEntry, fakeBackend, profile } from '../test/backend'
 import { App } from './App'
 
@@ -39,7 +40,10 @@ async function start() {
 
 const sources = () => activeTab()?.linked?.map((l) => l.alias)
 
-beforeEach(() => resetApp())
+beforeEach(() => {
+  resetApp()
+  resetLinks()
+})
 afterEach(() => {
   cleanup()
   clearMocks()
@@ -182,5 +186,36 @@ describe('a linked query tab', () => {
     await boot()
     const tab = useApp.getState().tabs[0]
     expect(tab?.linked).toEqual([{ profileId: 'pg', database: null, alias: 'prod' }])
+  })
+
+  it('offers to remember a join across sources, then lists it', async () => {
+    const { backend, user } = await start()
+    act(() => {
+      const tab = newLinkedTab([
+        { profileId: 'pg', database: 'quicksilver_dev', alias: 'prod' },
+        { profileId: 'notes', database: null, alias: 'notes' },
+      ])
+      setTabText(
+        tab.id,
+        'select * from prod.public.people p join notes.main.flags f on f.person_id = p.id',
+        5,
+      )
+    })
+    await act(() => runActive('all'))
+    const bar = await screen.findByRole('toolbar', { name: 'Sources' })
+    expect(await within(bar).findByText('notes.main.flags.person_id = prod.public.people.id')).toBeTruthy()
+    await user.click(within(bar).getByRole('button', { name: 'Remember' }))
+    await waitFor(() => expect(useLinks.getState().links).toHaveLength(1))
+    expect(backend.called('save_link')[0]?.args).toEqual({
+      from: { profileId: 'notes', database: null, schema: 'main', table: 'flags', column: 'person_id' },
+      to: { profileId: 'pg', database: 'quicksilver_dev', schema: 'public', table: 'people', column: 'id' },
+    })
+    // Remembered: no longer offered after another run, and counted.
+    await act(() => runActive('all'))
+    await waitFor(() => expect(within(bar).queryByText(/Remember this join/)).toBeNull())
+    await user.click(within(bar).getByRole('button', { name: /1 link/ }))
+    const dialog = await screen.findByRole('dialog', { name: 'Links' })
+    await user.click(within(dialog).getByRole('button', { name: 'Forget' }))
+    await waitFor(() => expect(useLinks.getState().links).toHaveLength(0))
   })
 })

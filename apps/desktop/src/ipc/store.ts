@@ -10,6 +10,8 @@ import type { ImportResult } from './generated/ImportResult'
 import type { ImportScan } from './generated/ImportScan'
 import type { ImportSource } from './generated/ImportSource'
 import type { ImportSourceInfo } from './generated/ImportSourceInfo'
+import type { Link } from './generated/Link'
+import type { LinkEnd } from './generated/LinkEnd'
 import type { Note } from './generated/Note'
 import type { NoteFields } from './generated/NoteFields'
 import type { Notice } from './generated/Notice'
@@ -34,6 +36,8 @@ export type { ImportScan } from './generated/ImportScan'
 export type { ImportSkipped } from './generated/ImportSkipped'
 export type { ImportSource } from './generated/ImportSource'
 export type { ImportSourceInfo } from './generated/ImportSourceInfo'
+export type { Link } from './generated/Link'
+export type { LinkEnd } from './generated/LinkEnd'
 export type { Mode } from './generated/Mode'
 export type { Note } from './generated/Note'
 export type { NoteFields } from './generated/NoteFields'
@@ -144,6 +148,14 @@ export const keepNote = (id: number): Promise<void> => invoke('keep_note', { id 
 
 /** Deletes a note, or dismisses a suggestion. */
 export const deleteNote = (id: number): Promise<void> => invoke('delete_note', { id })
+
+/** Every link between columns of different connections or databases. */
+export const links = (): Promise<Link[]> => invoke('links')
+
+/** Remembers that two columns hold the same values; an existing link (either way round) is kept. */
+export const saveLink = (from: LinkEnd, to: LinkEnd): Promise<Link> => invoke('save_link', { from, to })
+
+export const deleteLink = (id: number): Promise<void> => invoke('delete_link', { id })
 
 export const buffers = (): Promise<Buffer[]> => invoke('buffers')
 

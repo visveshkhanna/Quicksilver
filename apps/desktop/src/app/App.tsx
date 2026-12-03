@@ -18,10 +18,12 @@ import {
   GoToObject,
   SourcePicker,
 } from '../features/switcher/Switchers'
+import { LinksDialog } from '../features/workspace/LinksDialog'
 import { Workspace } from '../features/workspace/Workspace'
 import { listenToAgents, listenToMenu, loadMcp } from '../state/agents'
 import { useApp } from '../state/app'
 import { panelStorage } from '../state/layoutStorage'
+import { loadLinks } from '../state/links'
 import { loadNotes } from '../state/notes'
 import { startTourOnce } from '../state/onboarding'
 import { useShortcuts } from './commands'
@@ -38,6 +40,7 @@ export function App() {
   useEffect(() => {
     void loadMcp()
     void loadNotes()
+    void loadLinks()
     return listenToAgents()
   }, [])
   // The app menu's own items (About, Check for Updates).
@@ -88,6 +91,7 @@ export function App() {
       <StatusBar />
       {dialog?.kind === 'switcher' && <DatabaseSwitcher />}
       {dialog?.kind === 'addSource' && <SourcePicker tabId={dialog.tabId} />}
+      {dialog?.kind === 'links' && <LinksDialog tabId={dialog.tabId} />}
       {dialog?.kind === 'goto' && <GoToObject />}
       {dialog?.kind === 'palette' && <CommandPalette />}
       {dialog?.kind === 'favourites' && <FavouritePicker />}
