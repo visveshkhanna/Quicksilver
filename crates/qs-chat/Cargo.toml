@@ -1,0 +1,28 @@
+[package]
+name = "qs-chat"
+description = "Chat with the coding agent the user already has (Claude Code, Codex, Gemini CLI, Cursor), through Quicksilver's tools only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+qs-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ts-rs.workspace = true
+tracing.workspace = true
+tokio = { workspace = true, features = ["process", "io-util", "time", "sync", "rt"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+tempfile = "3.27"
+# For the live test: a real MCP server over a real store.
+qs-mcp.workspace = true
+qs-service.workspace = true
+qs-store.workspace = true
+
+[lints]
+workspace = true
