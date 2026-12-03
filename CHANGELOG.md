@@ -17,6 +17,10 @@ All notable changes are recorded here. The format follows
   Quicksilver on Apache DataFusion. The results header says how many rows
   each source returned, Explain shows exactly what each would be sent,
   completion knows every source, and the row cap applies as in any tab.
+- **Links between databases.** After a linked query joins two sources,
+  Quicksilver offers to remember the join; remembered links come back as
+  `JOIN … ON` conditions in completion, can be listed and forgotten from
+  the sources bar, and are shown to agents in `describe_table`.
 - **Agents can run linked queries** with the new `run_linked_query` MCP
   tool, on connections they may use, read-only, shown live in Quicksilver.
 - **Chat with your own agent** (`Mod+L`, or Chat in the right panel).

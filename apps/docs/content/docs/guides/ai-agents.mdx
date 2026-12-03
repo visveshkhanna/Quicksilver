@@ -166,7 +166,7 @@ The setup is kept in `mcp.json` in the [data directory](/docs/concepts/where-dat
 | --- | --- |
 | `list_connections` | The connections agents may use: name, engine, host, port, user and database, and what agents may do with each. A connection can then be named by its name, or by its host (`db.example.com`, `host:port`, `user@host`). |
 | `search_tables` | Tables and views by name across the databases Quicksilver has indexed; `schema.name` narrows it. |
-| `describe_table` | Columns, types, nullability, defaults, the primary key, and foreign keys both ways. |
+| `describe_table` | Columns, types, nullability, defaults, the primary key, foreign keys both ways, your notes about the table, and its [links](/docs/guides/linked-queries#links) to tables on other connections. |
 | `related_tables` | Tables one or two foreign keys away, with the join condition for each. |
 | `run_query` | A read-only query; up to `max_rows` rows back, the full result in Quicksilver. |
 | `run_linked_query` | One read-only query across several connections or databases, each under an alias (`alias.schema.table`). Every source must be one agents may use. See [Linked queries](/docs/guides/linked-queries). |

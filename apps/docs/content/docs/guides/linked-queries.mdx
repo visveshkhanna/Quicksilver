@@ -47,6 +47,17 @@ Completion knows every source:
 - **What each source read** is in the results header: `Read prod 48,210 · notes 1,204`. Hover a source to see the statements it was sent.
 - **Rows are read-only**: they can come from several databases, so they cannot be edited.
 
+## Links
+
+A link remembers that a column on one database holds the same values as a column on another: `prod.public.users.id` and `crm.main.accounts.user_id`. Quicksilver learns them from your queries, never by guessing from names:
+
+- After a linked query runs, each equality it used between columns of two different sources (`a.user_id = u.id`) that is not a link yet is offered under the sources: **Remember**, or **×** to let it go.
+- In any linked query with both sources, completion offers the link as a whole condition after `JOIN … ON`.
+- The sources bar counts the links between the tab's sources; the count lists them, and **Forget** removes one.
+- Agents see a table's links in `describe_table`, so they know how to join it across databases.
+
+Links stay on your computer, and are forgotten with either connection.
+
 ## Explain
 
 **Explain** shows, for each source, exactly the statements it would be sent, then the query engine's plan. Nothing runs. It is the place to check that a query narrows each source before pulling rows across the network.
