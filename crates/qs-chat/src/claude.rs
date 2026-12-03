@@ -90,6 +90,8 @@ impl Claude {
         let mut child = crate::command(&program)
             .args(arguments(options, &mcp.to_string_lossy()))
             .current_dir(&options.workdir)
+            // Not the connectors of the user's claude.ai account either.
+            .env("ENABLE_CLAUDEAI_MCP_SERVERS", "false")
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
