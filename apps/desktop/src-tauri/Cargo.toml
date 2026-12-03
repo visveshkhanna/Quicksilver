@@ -24,6 +24,7 @@ qs-io.workspace = true
 qs-service.workspace = true
 qs-store.workspace = true
 qs-mcp.workspace = true
+qs-chat.workspace = true
 qs-net.workspace = true
 getrandom = "0.4"
 tokio.workspace = true

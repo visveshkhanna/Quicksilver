@@ -59,7 +59,7 @@ impl Settings {
     }
 }
 
-fn new_token() -> String {
+pub(crate) fn new_token() -> String {
     let mut bytes = [0u8; 24];
     if getrandom::fill(&mut bytes).is_err() {
         // A token from the clock is weak, but the server is loopback only.
@@ -139,6 +139,11 @@ impl Mcp {
             running: tokio::sync::Mutex::new(None),
             error: Mutex::new(None),
         }
+    }
+
+    /// The agents, for the chat's own server.
+    pub fn agents(&self) -> Arc<Agents> {
+        self.agents.clone()
     }
 
     fn settings(&self) -> Settings {

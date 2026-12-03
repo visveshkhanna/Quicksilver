@@ -3,6 +3,7 @@
 
 mod agents;
 mod bridge;
+mod chat;
 mod commands;
 mod import;
 mod linked;
@@ -172,8 +173,9 @@ pub fn run() {
             app.manage(Arc::clone(&store));
             // AI agents: the MCP server, started now if the user turned it on.
             let service = app.state::<qs_service::Service>().inner().clone();
-            let mcp = Arc::new(agents::Mcp::new(app.handle(), service, store));
+            let mcp = Arc::new(agents::Mcp::new(app.handle(), service, Arc::clone(&store)));
             app.manage(Arc::clone(&mcp));
+            app.manage(Arc::new(chat::ChatHub::new(mcp.agents(), store)));
             tauri::async_runtime::spawn(async move { mcp.apply().await });
             Ok(())
         })
@@ -216,6 +218,11 @@ pub fn run() {
             commands::sample_database,
             commands::statement_at,
             linked::open_linked,
+            chat::chat_agents,
+            chat::chat_start,
+            chat::chat_send,
+            chat::chat_interrupt,
+            chat::chat_close,
             linked::run_linked,
             linked::explain_linked,
             linked::close_linked,
