@@ -1,6 +1,7 @@
 //! A real chat: the installed Claude Code, answering through a real
-//! Quicksilver MCP server over a SQLite shop. Uses the user's subscription,
-//! so it only runs when asked: `cargo test -p qs-chat -- --ignored`.
+//! Quicksilver MCP server over a SQLite shop. It uses the account Claude
+//! Code is signed in to, so it runs only when asked for by name:
+//! `QS_TEST_CHAT=1 cargo test -p qs-chat -- --ignored`.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -24,6 +25,10 @@ impl App for Quiet {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "runs the installed Claude Code on the user's account"]
 async fn claude_code_answers_through_quicksilver() {
+    if std::env::var_os("QS_TEST_CHAT").is_none() {
+        eprintln!("skipped: set QS_TEST_CHAT=1 to chat with the installed Claude Code");
+        return;
+    }
     let dir = tempfile::tempdir().expect("dir");
     let mut config = ConnectionConfig::new(Engine::Sqlite);
     config.path = Some(dir.path().join("shop.db"));
