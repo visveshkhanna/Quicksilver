@@ -28,7 +28,7 @@ pub use profiles::{AgentAccess, Auth, Color, Mode, Profile, ProfileBook, Profile
 pub use secrets::{EncryptedFile, MemorySecrets, Secrets};
 pub use state::{
     Buffer, CatalogEntry, CatalogObject, HistoryEntry, HistoryQuery, LinkedSource, NewHistoryEntry,
-    ProfileUsage, QueryFields, SavedQuery, State,
+    Note, NoteFields, ProfileUsage, QueryFields, SavedQuery, State,
 };
 
 /// Something the user should hear about from opening the store.

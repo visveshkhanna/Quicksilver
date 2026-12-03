@@ -15,7 +15,7 @@ use crate::files::move_aside;
 use crate::{Notice, Recovered};
 
 /// The schema version this build writes (`PRAGMA user_version`).
-pub const STATE_VERSION: i64 = 4;
+pub const STATE_VERSION: i64 = 5;
 
 /// How many history entries are kept; older ones are dropped.
 pub const HISTORY_LIMIT: i64 = 10_000;
@@ -88,6 +88,23 @@ ALTER TABLE history ADD COLUMN source TEXT;
 /// A tab can be a linked query: its sources, as JSON.
 const SCHEMA_V4: &str = "
 ALTER TABLE buffers ADD COLUMN linked TEXT;
+";
+
+/// Notes: what the user (or an agent, with the user's say) knows about a
+/// connection, a database or a table.
+const SCHEMA_V5: &str = "
+CREATE TABLE notes (
+    id          INTEGER PRIMARY KEY,
+    profile_id  TEXT NOT NULL,
+    database    TEXT,
+    subject     TEXT,
+    text        TEXT NOT NULL,
+    source      TEXT,
+    kept        INTEGER NOT NULL DEFAULT 1,
+    created_ms  INTEGER NOT NULL,
+    updated_ms  INTEGER NOT NULL
+);
+CREATE INDEX notes_by_profile ON notes (profile_id, id);
 ";
 
 /// One script that was run.
@@ -265,6 +282,82 @@ pub struct Buffer {
     pub linked: Option<Vec<LinkedSource>>,
 }
 
+/// The most text one note may hold.
+pub const NOTE_LIMIT: usize = 4000;
+
+/// Something worth knowing about a connection, a database or a table: what
+/// a column's values mean, a table to avoid, how two tables relate.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct Note {
+    /// Its id.
+    #[ts(type = "number")]
+    pub id: i64,
+    /// The connection it is about.
+    pub profile_id: String,
+    /// The database, when it is about one.
+    pub database: Option<String>,
+    /// What in it: `schema.table` or `schema.table.column`; `None` for the
+    /// whole connection or database.
+    pub subject: Option<String>,
+    /// The note.
+    pub text: String,
+    /// The agent that suggested it; `None` when the user wrote it.
+    pub source: Option<String>,
+    /// Whether the user wrote or kept it. An agent's suggestion is not kept
+    /// until the user says so, and agents do not read it until then.
+    pub kept: bool,
+    /// When it was written, in Unix milliseconds.
+    #[ts(type = "number")]
+    pub created_ms: i64,
+    /// When it last changed, in Unix milliseconds.
+    #[ts(type = "number")]
+    pub updated_ms: i64,
+}
+
+/// A note to save.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteFields {
+    /// An existing note to change, or `None` for a new one.
+    #[ts(type = "number | null")]
+    pub id: Option<i64>,
+    /// The connection.
+    pub profile_id: String,
+    /// The database, if the note is about one.
+    pub database: Option<String>,
+    /// `schema.table` or `schema.table.column`, if it is about one.
+    pub subject: Option<String>,
+    /// The note.
+    pub text: String,
+    /// The agent suggesting it; `None` for the user.
+    #[serde(default)]
+    pub source: Option<String>,
+    /// Whether it is kept (the user's own notes are).
+    #[serde(default = "kept")]
+    pub kept: bool,
+}
+
+fn kept() -> bool {
+    true
+}
+
+impl From<Note> for NoteFields {
+    fn from(note: Note) -> NoteFields {
+        NoteFields {
+            id: Some(note.id),
+            profile_id: note.profile_id,
+            database: note.database,
+            subject: note.subject,
+            text: note.text,
+            source: note.source,
+            kept: note.kept,
+        }
+    }
+}
+
 /// One connection a linked query reads.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[ts(export)]
@@ -421,6 +514,13 @@ impl State {
             self.conn
                 .execute_batch(&format!(
                     "BEGIN; {SCHEMA_V4} PRAGMA user_version = 4; COMMIT;"
+                ))
+                .map_err(Failure::from_sql)?;
+        }
+        if version < 5 {
+            self.conn
+                .execute_batch(&format!(
+                    "BEGIN; {SCHEMA_V5} PRAGMA user_version = 5; COMMIT;"
                 ))
                 .map_err(Failure::from_sql)?;
         }
@@ -646,6 +746,111 @@ impl State {
     pub fn delete_query(&self, id: &str) -> Result<()> {
         self.conn
             .execute("DELETE FROM saved_queries WHERE id = ?1", [id])
+            .map_err(sql_error)?;
+        Ok(())
+    }
+
+    // Notes ---------------------------------------------------------------
+
+    /// Notes, newest last: one connection's, or every connection's.
+    /// Suggestions an agent made that the user has not kept are included,
+    /// marked `kept: false`.
+    pub fn notes(&self, profile_id: Option<&str>) -> Result<Vec<Note>> {
+        let mut statement = self
+            .conn
+            .prepare_cached(
+                "SELECT id, profile_id, database, subject, text, source, kept, created_ms, updated_ms
+                 FROM notes WHERE ?1 IS NULL OR profile_id = ?1 ORDER BY id",
+            )
+            .map_err(sql_error)?;
+        let rows = statement
+            .query_map([profile_id], |row| {
+                Ok(Note {
+                    id: row.get(0)?,
+                    profile_id: row.get(1)?,
+                    database: row.get(2)?,
+                    subject: row.get(3)?,
+                    text: row.get(4)?,
+                    source: row.get(5)?,
+                    kept: row.get(6)?,
+                    created_ms: row.get(7)?,
+                    updated_ms: row.get(8)?,
+                })
+            })
+            .map_err(sql_error)?;
+        rows.collect::<rusqlite::Result<_>>().map_err(sql_error)
+    }
+
+    /// Saves a note: a new one when `fields.id` is `None`. Returns it.
+    pub fn save_note(&self, fields: &NoteFields, now_ms: i64) -> Result<Note> {
+        let text = fields.text.trim();
+        if text.is_empty() {
+            return Err(Error::config("a note needs some text"));
+        }
+        if text.len() > NOTE_LIMIT {
+            return Err(Error::config(format!(
+                "a note may hold at most {NOTE_LIMIT} characters"
+            )));
+        }
+        let subject = fields
+            .subject
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let id = match fields.id {
+            Some(id) => {
+                let changed = self
+                    .conn
+                    .execute(
+                        "UPDATE notes SET database = ?2, subject = ?3, text = ?4, updated_ms = ?5 WHERE id = ?1",
+                        params![id, fields.database, subject, text, now_ms],
+                    )
+                    .map_err(sql_error)?;
+                if changed == 0 {
+                    return Err(Error::config("that note no longer exists"));
+                }
+                id
+            }
+            None => {
+                self.conn
+                    .execute(
+                        "INSERT INTO notes (profile_id, database, subject, text, source, kept, created_ms, updated_ms)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
+                        params![
+                            fields.profile_id,
+                            fields.database,
+                            subject,
+                            text,
+                            fields.source,
+                            fields.kept,
+                            now_ms
+                        ],
+                    )
+                    .map_err(sql_error)?;
+                self.conn.last_insert_rowid()
+            }
+        };
+        self.notes(Some(&fields.profile_id))?
+            .into_iter()
+            .find(|n| n.id == id)
+            .ok_or_else(|| Error::internal("the note was not saved"))
+    }
+
+    /// Keeps a note an agent suggested.
+    pub fn keep_note(&self, id: i64, now_ms: i64) -> Result<()> {
+        self.conn
+            .execute(
+                "UPDATE notes SET kept = 1, updated_ms = ?2 WHERE id = ?1",
+                params![id, now_ms],
+            )
+            .map_err(sql_error)?;
+        Ok(())
+    }
+
+    /// Deletes a note (or dismisses a suggestion).
+    pub fn delete_note(&self, id: i64) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM notes WHERE id = ?1", [id])
             .map_err(sql_error)?;
         Ok(())
     }
@@ -881,7 +1086,7 @@ impl State {
     /// cache, favourites, history and tabs.
     pub fn forget_profile(&mut self, profile_id: &str) -> Result<()> {
         let tx = self.conn.transaction().map_err(sql_error)?;
-        for table in ["catalog", "saved_queries", "history", "buffers"] {
+        for table in ["catalog", "saved_queries", "history", "buffers", "notes"] {
             tx.execute(
                 &format!("DELETE FROM {table} WHERE profile_id = ?1"),
                 [profile_id],
@@ -1220,6 +1425,77 @@ mod tests {
             ),
             ("old", 0, None)
         );
+        Ok(())
+    }
+
+    #[test]
+    fn notes_are_saved_kept_changed_and_forgotten_with_their_connection() -> Result<()> {
+        let mut state = State::in_memory()?;
+        let mine = state.save_note(
+            &NoteFields {
+                id: None,
+                profile_id: "p".into(),
+                database: Some("app".into()),
+                subject: Some("sales.orders.status".into()),
+                text: "  3 means refunded ".into(),
+                source: None,
+                kept: true,
+            },
+            5,
+        )?;
+        assert_eq!(mine.text, "3 means refunded");
+        assert!(mine.kept);
+        let suggested = state.save_note(
+            &NoteFields {
+                id: None,
+                profile_id: "p".into(),
+                database: None,
+                subject: Some("  ".into()),
+                text: "events is huge: filter by day".into(),
+                source: Some("Claude Code".into()),
+                kept: false,
+            },
+            6,
+        )?;
+        assert_eq!(suggested.subject, None, "a blank subject is none");
+        assert!(!suggested.kept);
+        state.keep_note(suggested.id, 7)?;
+        let changed = state.save_note(
+            &NoteFields {
+                id: Some(mine.id),
+                text: "3 means refunded, 4 disputed".into(),
+                ..NoteFields {
+                    id: None,
+                    profile_id: "p".into(),
+                    database: Some("app".into()),
+                    subject: Some("sales.orders.status".into()),
+                    text: String::new(),
+                    source: None,
+                    kept: true,
+                }
+            },
+            8,
+        )?;
+        assert_eq!((changed.created_ms, changed.updated_ms), (5, 8));
+        let all = state.notes(Some("p"))?;
+        assert_eq!(all.len(), 2);
+        assert!(all.iter().all(|n| n.kept));
+        assert!(state.notes(Some("other"))?.is_empty());
+        assert!(
+            state
+                .save_note(
+                    &NoteFields {
+                        text: " ".into(),
+                        ..all[0].clone().into()
+                    },
+                    9
+                )
+                .is_err()
+        );
+        state.delete_note(all[0].id)?;
+        assert_eq!(state.notes(None)?.len(), 1);
+        state.forget_profile("p")?;
+        assert!(state.notes(None)?.is_empty());
         Ok(())
     }
 

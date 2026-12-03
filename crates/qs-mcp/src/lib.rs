@@ -144,6 +144,10 @@ pub enum Rule {
     OpenTabs,
     /// Propose writes for the user to approve.
     ProposeWrites,
+    /// Read the user's notes.
+    Notes,
+    /// Suggest notes for the user to keep.
+    SuggestNotes,
 }
 
 impl Rule {
@@ -158,6 +162,8 @@ impl Rule {
             Rule::SaveFavourites => "save favourites",
             Rule::OpenTabs => "open tabs in Quicksilver",
             Rule::ProposeWrites => "propose changes",
+            Rule::Notes => "read notes",
+            Rule::SuggestNotes => "suggest notes",
         }
     }
 }
@@ -183,6 +189,10 @@ pub struct Rules {
     pub open_tabs: bool,
     /// Propose writes, on connections that ask for them.
     pub propose_writes: bool,
+    /// Read the user's notes about connections and tables.
+    pub notes: bool,
+    /// Suggest notes, which the user keeps or dismisses.
+    pub suggest_notes: bool,
     /// The most rows an agent receives from one query (at most [`MAX_ROWS`]).
     #[ts(type = "number")]
     pub max_rows: u64,
@@ -198,6 +208,8 @@ impl Default for Rules {
             save_favourites: true,
             open_tabs: true,
             propose_writes: true,
+            notes: true,
+            suggest_notes: true,
             max_rows: MAX_ROWS,
         }
     }
@@ -215,6 +227,8 @@ impl Rules {
             Rule::SaveFavourites => self.save_favourites,
             Rule::OpenTabs => self.open_tabs,
             Rule::ProposeWrites => self.propose_writes,
+            Rule::Notes => self.notes,
+            Rule::SuggestNotes => self.suggest_notes,
         }
     }
 }
@@ -309,6 +323,8 @@ pub trait App: Send + Sync {
     fn ask(&self, approval: Approval);
     /// The agents seen changed (one connected, or called a tool).
     fn clients(&self, _clients: Vec<SeenClient>) {}
+    /// An agent suggested a note, for the user to keep or dismiss.
+    fn note(&self, _note: qs_store::Note) {}
 }
 
 /// Sessions are opened per connection, database and kind.

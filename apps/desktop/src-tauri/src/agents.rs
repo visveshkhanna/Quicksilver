@@ -122,6 +122,9 @@ impl App for Events {
     fn clients(&self, clients: Vec<SeenClient>) {
         let _ = self.0.emit("agent-clients", clients);
     }
+    fn note(&self, note: qs_store::Note) {
+        let _ = self.0.emit("agent-note", note);
+    }
 }
 
 impl Mcp {

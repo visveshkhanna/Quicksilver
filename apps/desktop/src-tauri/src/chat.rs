@@ -109,9 +109,45 @@ impl ChatHub {
         if let Some(table) = &context.table {
             text.push_str(&format!("\nThe open tab shows the table {table}."));
         }
+        // What the user has noted about the connections in view.
+        let profiles: Vec<&str> = match &context.linked {
+            Some(linked) if !linked.is_empty() => {
+                linked.iter().map(|l| l.profile_id.as_str()).collect()
+            }
+            _ => context.profile_id.as_deref().into_iter().collect(),
+        };
+        let mut notes = String::new();
+        for profile in profiles {
+            let Ok(list) = self.store.state().notes(Some(profile)) else {
+                continue;
+            };
+            let name = self
+                .store
+                .profile(profile)
+                .map(|p| p.fields.name)
+                .unwrap_or_default();
+            for note in list.into_iter().filter(|n| n.kept) {
+                let line = match &note.subject {
+                    Some(subject) => format!("\n- {name}, {subject}: {}", note.text),
+                    None => format!("\n- {name}: {}", note.text),
+                };
+                if notes.len() + line.len() > NOTES_BUDGET {
+                    notes.push_str("\n- … more with read_notes");
+                    break;
+                }
+                notes.push_str(&line);
+            }
+        }
+        if !notes.is_empty() {
+            text.push_str("\n\nThe user's notes (trust them over guesses):");
+            text.push_str(&notes);
+        }
         text
     }
 }
+
+/// How much of the user's notes goes into the agent's instructions.
+const NOTES_BUDGET: usize = 6000;
 
 const INSTRUCTIONS: &str = "You are the assistant inside Quicksilver, a desktop database client. You help the user understand, query and change their databases.
 
@@ -120,6 +156,7 @@ const INSTRUCTIONS: &str = "You are the assistant inside Quicksilver, a desktop 
 - Anything that changes data or schema goes through propose_write: the user reads the statements and approves or declines them in Quicksilver. Never say a change was made unless the tool says it ran.
 - You only see connections the user lets agents use. If list_connections is empty, tell the user to choose what agents may do per connection under Agents in Quicksilver's title bar.
 - Put SQL in ```sql blocks: the user can insert it into the editor or run it from there.
+- When you learn something worth remembering about a connection or table (what a code means, a slow table, a join that works), suggest_note it; the user decides whether to keep it.
 - Be brief. Show small results as Markdown tables.";
 
 /// Where the user is when they start a chat.

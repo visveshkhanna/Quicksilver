@@ -7,8 +7,8 @@ use std::sync::Arc;
 use qs_core::{ConnectionConfig, Error};
 use qs_service::{Service, SessionId, SessionInfo, saved};
 use qs_store::{
-    Buffer, CatalogEntry, HistoryEntry, HistoryQuery, Notice, PasswordChange, Profile,
-    ProfileFields, QueryFields, SavedQuery, Store, now_ms,
+    Buffer, CatalogEntry, HistoryEntry, HistoryQuery, Note, NoteFields, Notice, PasswordChange,
+    Profile, ProfileFields, QueryFields, SavedQuery, Store, now_ms,
 };
 use tauri::State;
 
@@ -181,6 +181,37 @@ pub async fn query_ran(store: State<'_, Arc<Store>>, id: String) -> Result<()> {
 #[tauri::command]
 pub async fn delete_query(store: State<'_, Arc<Store>>, id: String) -> Result<()> {
     store.state().delete_query(&id)
+}
+
+/// Notes: one connection's, or every connection's (agents' suggestions
+/// waiting to be kept included).
+#[tauri::command]
+pub async fn notes(store: State<'_, Arc<Store>>, profile_id: Option<String>) -> Result<Vec<Note>> {
+    store.state().notes(profile_id.as_deref())
+}
+
+/// Saves a note the user wrote or changed.
+#[tauri::command]
+pub async fn save_note(store: State<'_, Arc<Store>>, fields: NoteFields) -> Result<Note> {
+    // Only agents suggest; what the user saves is theirs, and kept.
+    let fields = NoteFields {
+        source: None,
+        kept: true,
+        ..fields
+    };
+    store.state().save_note(&fields, now_ms())
+}
+
+/// Keeps a note an agent suggested.
+#[tauri::command]
+pub async fn keep_note(store: State<'_, Arc<Store>>, id: i64) -> Result<()> {
+    store.state().keep_note(id, now_ms())
+}
+
+/// Deletes a note, or dismisses a suggestion.
+#[tauri::command]
+pub async fn delete_note(store: State<'_, Arc<Store>>, id: i64) -> Result<()> {
+    store.state().delete_note(id)
 }
 
 /// Every saved tab.

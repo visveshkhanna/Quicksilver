@@ -246,6 +246,96 @@ async fn linked_queries_join_sources_agents_may_read() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn agents_read_kept_notes_and_suggest_new_ones() {
+    let w = world(AgentAccess::ReadOnly).await;
+    let call = |tool: &'static str, value: Value| {
+        let agents = w.agents.clone();
+        async move { agents.call(tool, args(value), "Claude Code").await }
+    };
+    let shop = w
+        .store
+        .profiles()
+        .into_iter()
+        .find(|p| p.fields.name == "shop")
+        .expect("shop");
+    w.store
+        .state()
+        .save_note(
+            &qs_store::NoteFields {
+                id: None,
+                profile_id: shop.id.clone(),
+                database: None,
+                subject: Some("main.orders.total".into()),
+                text: "Totals are in pounds, VAT included.".into(),
+                source: None,
+                kept: true,
+            },
+            1,
+        )
+        .expect("note");
+
+    let listed = call("list_connections", json!({})).await.expect("lists");
+    assert_eq!(listed["connections"][0]["notes"], 1);
+    let described = call(
+        "describe_table",
+        json!({ "connection": "shop", "table": "orders" }),
+    )
+    .await
+    .expect("describes");
+    assert_eq!(
+        described["notes"][0]["note"],
+        "Totals are in pounds, VAT included."
+    );
+
+    let suggested = call(
+        "suggest_note",
+        json!({ "connection": "shop", "subject": "main.customers", "text": "Grace has no email." }),
+    )
+    .await
+    .expect("suggests");
+    assert_eq!(suggested["suggested"], true);
+    // Not read by agents until the user keeps it.
+    let notes = call("read_notes", json!({ "connection": "shop" }))
+        .await
+        .expect("reads");
+    assert_eq!(notes["notes"].as_array().expect("list").len(), 1);
+    let waiting = w
+        .store
+        .state()
+        .notes(Some(&shop.id))
+        .expect("notes")
+        .into_iter()
+        .find(|n| !n.kept)
+        .expect("a suggestion");
+    assert_eq!(waiting.source.as_deref(), Some("Claude Code"));
+    w.store.state().keep_note(waiting.id, 2).expect("keeps");
+    let notes = call(
+        "read_notes",
+        json!({ "connection": "shop", "table": "main.customers" }),
+    )
+    .await
+    .expect("reads");
+    assert_eq!(notes["notes"][0]["note"], "Grace has no email.");
+
+    // The user can keep agents away from notes.
+    w.agents.set_rules(Rules {
+        notes: false,
+        suggest_notes: false,
+        ..Rules::default()
+    });
+    assert!(
+        call("read_notes", json!({ "connection": "shop" }))
+            .await
+            .is_err()
+    );
+    assert!(
+        call("suggest_note", json!({ "connection": "shop", "text": "x" }))
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn writes_are_refused_by_the_tool_and_by_the_database() {
     let w = world(AgentAccess::ReadOnly).await;
     let refused = w

@@ -35,6 +35,14 @@ openTabs: boolean,
  */
 proposeWrites: boolean, 
 /**
+ * Read the user's notes about connections and tables.
+ */
+notes: boolean, 
+/**
+ * Suggest notes, which the user keeps or dismisses.
+ */
+suggestNotes: boolean, 
+/**
  * The most rows an agent receives from one query (at most [`MAX_ROWS`]).
  */
 maxRows: number, };

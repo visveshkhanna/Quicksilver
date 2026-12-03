@@ -204,6 +204,37 @@ pub const TOOLS: &[ToolSpec] = &[
         },
     },
     ToolSpec {
+        name: "read_notes",
+        title: "Read the user's notes",
+        description: "The user's notes about a connection: what columns and values mean, tables to avoid, how tables relate. Read them before writing queries on a connection you do not know. `table` narrows them to one table (schema.table).",
+        read_only: true,
+        rule: Rule::Notes,
+        params: || {
+            (
+                json!({ "connection": connection(), "table": { "type": "string", "description": "schema.table, to read only that table's notes." } }),
+                &["connection"],
+            )
+        },
+    },
+    ToolSpec {
+        name: "suggest_note",
+        title: "Suggest a note",
+        description: "Suggests a short note worth remembering about a connection or table (what a status code means, a slow table, a join that works), learned while helping. The user keeps or dismisses it in Quicksilver; kept notes are given to agents from then on. One fact per note; never secrets or personal data.",
+        read_only: false,
+        rule: Rule::SuggestNotes,
+        params: || {
+            (
+                json!({
+                    "connection": connection(),
+                    "database": database(),
+                    "subject": { "type": "string", "description": "What it is about: schema.table or schema.table.column; leave out for the whole connection." },
+                    "text": { "type": "string", "description": "The note, one or two sentences." }
+                }),
+                &["connection", "text"],
+            )
+        },
+    },
+    ToolSpec {
         name: "propose_write",
         title: "Propose a write",
         description: "Proposes SQL that changes data or the schema. Quicksilver shows every statement to the user, who approves or declines; it runs, in one transaction where the engine allows, only if approved. Only on connections set to ask for writes. Say why in `reason`.",
@@ -265,17 +296,29 @@ impl Agents {
             "run_favourite" => self.run_favourite(&args, agent).await,
             "save_favourite" => self.save_favourite(&args),
             "propose_write" => self.propose_write(&args, agent).await,
+            "read_notes" => self.read_notes(&args),
+            "suggest_note" => self.suggest_note(&args, agent),
             other => Err(Error::config(format!("there is no tool named {other}"))),
         }
     }
 
     fn list_connections(&self) -> Value {
+        let notes = if self.rules().allows(Rule::Notes) {
+            self.store().state().notes(None).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         let list: Vec<Value> = self
             .allowed()
             .into_iter()
             .map(|a| {
                 let f = &a.profile.fields;
+                let noted = notes
+                    .iter()
+                    .filter(|n| n.kept && n.profile_id == a.profile.id)
+                    .count();
                 json!({
+                    "notes": noted,
                     "name": f.name,
                     "id": a.profile.id,
                     "engine": qs_core::Engine::display_name(f.engine),
@@ -388,6 +431,59 @@ impl Agents {
             })).collect::<Vec<_>>(),
             "references": keys.iter().filter(|k| k.table == table).map(fk).collect::<Vec<_>>(),
             "referenced_by": keys.iter().filter(|k| k.ref_table == table && k.ref_schema == schema).map(fk).collect::<Vec<_>>(),
+            "notes": if self.rules().allows(Rule::Notes) { self.notes_for(&allowed, Some(&format!("{schema}.{table}")))? } else { Vec::new() },
+        }))
+    }
+
+    /// The kept notes about `allowed`, optionally only `table`'s
+    /// (`schema.table`, its columns included).
+    fn notes_for(&self, allowed: &Allowed, table: Option<&str>) -> Result<Vec<Value>> {
+        let notes = self.store().state().notes(Some(&allowed.profile.id))?;
+        Ok(notes
+            .into_iter()
+            .filter(|n| n.kept)
+            .filter(|n| match (table, &n.subject) {
+                (None, _) => true,
+                (Some(t), Some(subject)) => {
+                    subject.eq_ignore_ascii_case(t)
+                        || subject
+                            .to_lowercase()
+                            .starts_with(&format!("{}.", t.to_lowercase()))
+                }
+                (Some(_), None) => false,
+            })
+            .map(|n| json!({ "about": n.subject, "database": n.database, "note": n.text }))
+            .collect())
+    }
+
+    fn read_notes(&self, args: &Args) -> Result<Value> {
+        let allowed = self.connection(&args.required("connection")?)?;
+        let table = args.text("table");
+        let notes = self.notes_for(&allowed, table.as_deref())?;
+        Ok(json!({
+            "notes": notes,
+            "note": if notes.is_empty() { "No notes yet. When you learn something worth remembering, suggest_note it." } else { "" },
+        }))
+    }
+
+    fn suggest_note(&self, args: &Args, agent: &str) -> Result<Value> {
+        let allowed = self.connection(&args.required("connection")?)?;
+        let note = self.store().state().save_note(
+            &qs_store::NoteFields {
+                id: None,
+                profile_id: allowed.profile.id.clone(),
+                database: args.text("database"),
+                subject: args.text("subject"),
+                text: args.required("text")?,
+                source: Some(agent.to_owned()),
+                kept: false,
+            },
+            crate::now_ms(),
+        )?;
+        self.app().note(note);
+        Ok(json!({
+            "suggested": true,
+            "note": "The user will keep or dismiss it in Quicksilver. Do not repeat it in your answer.",
         }))
     }
 
