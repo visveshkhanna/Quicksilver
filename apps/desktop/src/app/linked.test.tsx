@@ -257,4 +257,20 @@ describe('a linked query tab', () => {
     })
     expect(activeTab()?.profileId).toBe('notes')
   })
+
+  it('shows its sources at the top of the navigator, by their names', async () => {
+    await start()
+    expect(screen.queryByTestId('linked-sources')).toBeNull()
+    act(() => {
+      newLinkedTab([
+        { profileId: 'pg', database: 'quicksilver_dev', alias: 'prod' },
+        { profileId: 'notes', database: null, alias: 'notes' },
+      ])
+    })
+    const sources = await screen.findByTestId('linked-sources')
+    expect(within(sources).getByText('prod')).toBeTruthy()
+    expect(within(sources).getByText('Prod PG / quicksilver_dev')).toBeTruthy()
+    // Each with its database's tree, from the same nodes as below.
+    expect(within(sources).getAllByRole('treeitem').length).toBeGreaterThanOrEqual(2)
+  })
 })

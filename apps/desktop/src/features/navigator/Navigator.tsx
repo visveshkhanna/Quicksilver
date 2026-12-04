@@ -29,6 +29,7 @@ import {
   type ObjectGroup,
   openDialog,
   openTable,
+  profileById,
   refreshNode,
   retarget,
   type State,
@@ -39,7 +40,9 @@ import {
   toggleNode,
   useApp,
 } from '../../state/app'
+import { insertSql } from '../../state/chat'
 import { cannotCreate, newDatabase, newSchema, openTableDesigner } from '../../state/create'
+import { ident } from '../editor/sqlContext'
 import {
   allPaths,
   badFolderName,
@@ -363,6 +366,7 @@ export function Navigator() {
           className={`min-h-0 flex-1 overflow-auto py-1 ${over ? 'bg-accent/5' : ''}`}
           {...handlers}
         >
+          <LinkedSources />
           <FolderContents folder={root} depth={0} />
           {nothing && (
             <div className="flex flex-col items-center gap-2 p-4 text-center text-muted">
@@ -375,6 +379,59 @@ export function Navigator() {
         </div>
       )}
     </nav>
+  )
+}
+
+/**
+ * When a linked query is in front: the databases it reads, by the names the
+ * query uses, each with its schemas and tables.
+ */
+function LinkedSources() {
+  const linked = useApp((s) => s.tabs.find((t) => t.id === s.activeTabId)?.linked ?? null)
+  const profiles = useApp((s) => s.profiles)
+  if (!linked || linked.length === 0) return null
+  return (
+    <div data-testid="linked-sources" className="mb-1 border-b border-border pb-1">
+      <div className="px-3 pt-1 pb-0.5 text-[10px] font-semibold tracking-wide text-muted uppercase">
+        This query reads
+      </div>
+      {linked.map((source) => {
+        const profile = profiles.find((p) => p.id === source.profileId)
+        if (!profile) return null
+        const database = source.database ?? profile.database ?? (profile.engine === 'sqlite' ? 'main' : null)
+        return (
+          <div key={source.alias}>
+            <div className="flex items-center gap-1.5 px-3 py-0.5 text-[12px]">
+              <Icon name="link" className="size-3 text-accent" />
+              <span className="font-mono font-semibold">{source.alias}</span>
+              <span className="min-w-0 truncate text-[11px] text-muted">
+                {profile.name}
+                {database ? ` / ${database}` : ''}
+              </span>
+            </div>
+            {database ? (
+              <DatabaseNode profile={profile} database={database} depth={1} />
+            ) : (
+              <ConnectionNode profile={profile} depth={1} />
+            )}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+/** The front linked tab's name for `profileId`'s `database`, if it reads it. */
+function aliasIn(profileId: string, database: string): string | null {
+  const state = useApp.getState()
+  const linked = state.tabs.find((t) => t.id === state.activeTabId)?.linked
+  const profile = profileById(profileId)
+  return (
+    linked?.find(
+      (l) =>
+        l.profileId === profileId &&
+        (l.database ?? profile?.database ?? (profile?.engine === 'sqlite' ? 'main' : null)) === database,
+    )?.alias ?? null
   )
 }
 
@@ -845,6 +902,8 @@ function ObjectNode({
   const node: NodeRef = { kind: 'object', profileId: profile.id, database, schema, object }
   const openable = OPENABLE.has(object.kind)
   const open = () => void openTable({ profileId: profile.id, database }, schema, object.name)
+  // Read when the menu opens: the front tab may be a linked query reading it.
+  const alias = useApp((s) => (s.activeTabId ? aliasIn(profile.id, database) : null))
   return (
     <>
       <Row
@@ -858,6 +917,11 @@ function ObjectNode({
         menu={
           <>
             {openable && <Item onSelect={open}>Open</Item>}
+            {alias && (
+              <Item onSelect={() => insertSql(`${alias}.${ident(schema)}.${ident(object.name)}`)}>
+                Insert as {alias}.{schema}.{object.name}
+              </Item>
+            )}
             <Item onSelect={() => newTab({ profileId: profile.id, database })}>New query here</Item>
             <Separator />
             <Item onSelect={() => copy(object.name)}>Copy name</Item>
