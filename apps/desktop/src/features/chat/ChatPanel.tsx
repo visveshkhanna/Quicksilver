@@ -13,15 +13,19 @@ import { say, useApp } from '../../state/app'
 import {
   checkAgents,
   chooseAgent,
+  forgetChat,
   insertSql,
+  loadHistory,
   type Message,
   newChat,
+  openChat,
   type Part,
   runSql,
   sendMessage,
   stopAnswer,
   useChat,
 } from '../../state/chat'
+import { ago } from '../history/HistoryPanel'
 import { WaitingSuggestions } from '../notes/Notes'
 import { Markdown } from './Markdown'
 
@@ -49,6 +53,7 @@ export function ChatPanel() {
   const messages = useChat((s) => s.messages)
   const status = useChat((s) => s.status)
   const error = useChat((s) => s.error)
+  const [showHistory, setShowHistory] = useState(false)
   useEffect(() => {
     if (agents === null) void checkAgents()
   }, [agents])
@@ -62,15 +67,34 @@ export function ChatPanel() {
         <Context />
         <button
           type="button"
-          onClick={newChat}
-          disabled={messages.length === 0}
+          aria-pressed={showHistory}
+          onClick={() => {
+            if (!showHistory) void loadHistory()
+            setShowHistory(!showHistory)
+          }}
+          title="Chats kept from before"
+          className={`ml-auto shrink-0 rounded px-1.5 py-0.5 text-[12px] whitespace-nowrap hover:bg-raised hover:text-fg ${
+            showHistory ? 'bg-raised text-fg' : 'text-muted'
+          }`}
+        >
+          History
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            newChat()
+            setShowHistory(false)
+          }}
+          disabled={messages.length === 0 && !showHistory}
           title="New chat"
-          className="ml-auto shrink-0 rounded px-1.5 py-0.5 text-[12px] whitespace-nowrap text-muted hover:bg-raised hover:text-fg disabled:opacity-40"
+          className="shrink-0 rounded px-1.5 py-0.5 text-[12px] whitespace-nowrap text-muted hover:bg-raised hover:text-fg disabled:opacity-40"
         >
           New chat
         </button>
       </div>
-      {agents === null || checking ? (
+      {showHistory ? (
+        <ChatHistory onOpen={() => setShowHistory(false)} />
+      ) : agents === null || checking ? (
         <p className="p-3 text-muted">Looking for agents…</p>
       ) : usable.length === 0 ? (
         <Setup agents={agents} />
@@ -92,6 +116,52 @@ export function ChatPanel() {
       )}
     </div>
   )
+}
+
+/** The chats kept from before: open one to read it and carry it on. */
+function ChatHistory({ onOpen }: { onOpen: () => void }) {
+  const history = useChat((s) => s.history)
+  const current = useChat((s) => s.key)
+  if (history === null) return <p className="p-3 text-muted">Reading the chats…</p>
+  if (history.length === 0) {
+    return <p className="p-3 text-muted">No chats yet. They are kept here after each answer.</p>
+  }
+  return (
+    <ul aria-label="Kept chats" className="m-0 flex min-h-0 flex-1 list-none flex-col overflow-auto p-1.5">
+      {history.map((c) => (
+        <li key={c.id} className="group flex items-center rounded hover:bg-raised">
+          <button
+            type="button"
+            onClick={() => {
+              void openChat(c.id)
+              onOpen()
+            }}
+            className="flex min-w-0 flex-1 flex-col px-2 py-1.5 text-left"
+          >
+            <span className={`truncate ${c.id === current ? 'font-semibold' : ''}`}>{c.title}</span>
+            <span className="text-[11px] text-muted">
+              {AGENT_NAMES[c.agent] ?? c.agent} · {ago(c.updatedMs)}
+            </span>
+          </button>
+          <button
+            type="button"
+            aria-label={`Forget ${c.title}`}
+            onClick={() => void forgetChat(c.id)}
+            className="mr-1 grid size-6 shrink-0 place-items-center rounded text-muted opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-border hover:text-fg"
+          >
+            <Icon name="close" className="size-3" />
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+const AGENT_NAMES: Record<string, string> = {
+  claudeCode: 'Claude Code',
+  codex: 'Codex',
+  gemini: 'Gemini CLI',
+  cursor: 'Cursor',
 }
 
 function AgentPicker({ agents, current }: { agents: AgentStatus[]; current: AgentStatus | null }) {

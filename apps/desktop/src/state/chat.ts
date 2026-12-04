@@ -4,7 +4,7 @@
 
 import { create } from 'zustand'
 import { editorFor } from '../features/editor/registry'
-import type { AgentKind, AgentStatus, ChatEvent } from '../ipc/chat'
+import type { AgentKind, AgentStatus, ChatEvent, ChatSummary } from '../ipc/chat'
 import * as chat from '../ipc/chat'
 import * as saved from '../ipc/store'
 import { activeTab, errorText, newLinkedTab, newTab, openQuery, runActive, setTabText } from './app'
@@ -37,6 +37,10 @@ export type ChatState = {
   session: string | null
   model: string | null
   error: string | null
+  /** The conversation's id, given with its first message; it is kept under it. */
+  key: string | null
+  /** The chats kept, once read. */
+  history: ChatSummary[] | null
 }
 
 const initial: ChatState = {
@@ -49,6 +53,8 @@ const initial: ChatState = {
   session: null,
   model: null,
   error: null,
+  key: null,
+  history: null,
 }
 
 export const useChat = create<ChatState>(() => initial)
@@ -96,7 +102,64 @@ export function chooseAgent(kind: AgentKind) {
 export function newChat() {
   const id = get().chatId
   if (id !== null) void chat.chatClose(id).catch(() => {})
-  set({ messages: [], status: 'idle', chatId: null, session: null, model: null, error: null })
+  set({ messages: [], status: 'idle', chatId: null, session: null, model: null, error: null, key: null })
+}
+
+/** Keeps the conversation as it is now, to read or carry on later. */
+async function keep() {
+  const { key, agent, session, messages } = get()
+  if (key === null || messages.length === 0) return
+  const first = messages.find((m) => m.role === 'user')?.parts.find((p) => p.kind === 'text')
+  const text = first?.kind === 'text' ? first.text.replace(/\s+/g, ' ').trim() : 'Chat'
+  try {
+    await chat.saveChat({
+      id: key,
+      agent,
+      session,
+      title: text.length > 80 ? `${text.slice(0, 79)}…` : text,
+      messages,
+      updatedMs: 0,
+    })
+    void loadHistory()
+  } catch {
+    // Keeping the chat is a convenience; the conversation goes on.
+  }
+}
+
+/** Reads the list of kept chats. */
+export async function loadHistory() {
+  try {
+    set({ history: await chat.chats() })
+  } catch {
+    set({ history: [] })
+  }
+}
+
+/**
+ * Opens a kept chat: its messages, and the agent's session, so the next
+ * message carries the same conversation on.
+ */
+export async function openChat(id: string) {
+  const record = await chat.chat(id).catch(() => null)
+  if (!record) {
+    void loadHistory()
+    return
+  }
+  newChat()
+  const messages = Array.isArray(record.messages) ? (record.messages as Message[]) : []
+  nextMessage = Math.max(nextMessage, ...messages.map((m) => m.id + 1))
+  set({
+    key: record.id,
+    agent: record.agent as AgentKind,
+    session: record.session,
+    messages,
+  })
+}
+
+export async function forgetChat(id: string) {
+  await chat.deleteChat(id).catch(() => {})
+  if (get().key === id) newChat()
+  void loadHistory()
 }
 
 function lastAssistant(change: (m: Message) => Message) {
@@ -156,6 +219,7 @@ export function onChatEvent(event: ChatEvent) {
       break
     case 'turnFinished':
       set({ status: 'idle', error: event.error })
+      void keep()
       break
     case 'ended':
       // The agent stopped; the next message starts it again, carrying on
@@ -182,6 +246,7 @@ export async function sendMessage(text: string) {
   if (message === '' || get().status !== 'idle') return
   set((s) => ({
     error: null,
+    key: s.key ?? crypto.randomUUID(),
     status: s.chatId === null ? 'starting' : 'answering',
     messages: [
       ...s.messages,

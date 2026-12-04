@@ -6,8 +6,10 @@ import type { AgentKind } from './generated/AgentKind'
 import type { AgentStatus } from './generated/AgentStatus'
 import type { ChatContext } from './generated/ChatContext'
 import type { ChatEvent } from './generated/ChatEvent'
+import type { ChatRecord } from './generated/ChatRecord'
+import type { ChatSummary } from './generated/ChatSummary'
 
-export type { AgentKind, AgentStatus, ChatContext, ChatEvent }
+export type { AgentKind, AgentStatus, ChatContext, ChatEvent, ChatRecord, ChatSummary }
 
 /** Every agent Quicksilver knows, installed or not, and whether each is signed in. */
 export function chatAgents(): Promise<AgentStatus[]> {
@@ -37,4 +39,22 @@ export function chatInterrupt(id: number): Promise<void> {
 
 export function chatClose(id: number): Promise<void> {
   return invoke('chat_close', { id })
+}
+
+/** The chats kept, newest first. */
+export function chats(): Promise<ChatSummary[]> {
+  return invoke('chats')
+}
+
+/** One kept chat, with its messages. */
+export function chat(id: string): Promise<ChatRecord | null> {
+  return invoke('chat', { id })
+}
+
+export function saveChat(chat: ChatRecord): Promise<void> {
+  return invoke('save_chat', { chat })
+}
+
+export function deleteChat(id: string): Promise<void> {
+  return invoke('delete_chat', { id })
 }

@@ -115,6 +115,41 @@ describe('the chat panel', () => {
   })
 })
 
+describe('kept chats', () => {
+  it('are kept after each answer, reopened, and carried on by the agent’s session', async () => {
+    const { backend, user } = await start()
+    const box = await screen.findByRole('textbox', { name: 'Message' })
+    box.focus()
+    await user.keyboard('How many customers?{Enter}')
+    await waitFor(() => expect(backend.called('save_chat')).toHaveLength(1))
+    expect(backend.called('save_chat')[0]?.args.chat).toMatchObject({
+      agent: 'claudeCode',
+      session: 'session-1',
+      title: 'How many customers?',
+    })
+
+    await user.click(screen.getByRole('button', { name: 'New chat' }))
+    expect(screen.queryByRole('log', { name: 'Conversation' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'History' }))
+    const kept = await screen.findByRole('list', { name: 'Kept chats' })
+    await user.click(within(kept).getByText('How many customers?'))
+    const log = await screen.findByRole('log', { name: 'Conversation' })
+    expect(within(log).getByText('How many customers?')).toBeTruthy()
+
+    // The next message resumes the agent's conversation.
+    const again = screen.getByRole('textbox', { name: 'Message' })
+    again.focus()
+    await user.keyboard('And last month?{Enter}')
+    await waitFor(() => expect(backend.called('chat_start')).toHaveLength(2))
+    expect(backend.called('chat_start')[1]?.args.resume).toBe('session-1')
+
+    await user.click(screen.getByRole('button', { name: 'History' }))
+    const list = await screen.findByRole('list', { name: 'Kept chats' })
+    await user.click(within(list).getByRole('button', { name: 'Forget How many customers?' }))
+    await waitFor(() => expect(backend.called('delete_chat')).toHaveLength(1))
+  })
+})
+
 describe('Markdown', () => {
   it('reads fences (even unclosed), tables, lists and paragraphs', () => {
     const parsed = blocks(

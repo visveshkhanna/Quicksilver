@@ -3,7 +3,7 @@
 // commands the flows use, and records every call.
 
 import { mockIPC } from '@tauri-apps/api/mocks'
-import type { AgentStatus, ChatEvent } from '../ipc/chat'
+import type { AgentStatus, ChatEvent, ChatRecord } from '../ipc/chat'
 import engines from '../ipc/generated/engines.json'
 import type {
   CatalogEntry,
@@ -243,6 +243,7 @@ export function fakeBackend({
   const results = new Map<number, Result>()
   let notes = [...savedNotes]
   let links: Link[] = []
+  const keptChats = new Map<string, ChatRecord>()
   /** Open chats, by id. */
   const chats = new Map<number, { send: (event: ChatEvent) => void; started: boolean }>()
   /** Open linked queries: their sources' aliases. */
@@ -538,6 +539,20 @@ export function fakeBackend({
         }, 0)
         return runId
       }
+      case 'chats':
+        return [...keptChats.values()]
+          .sort((a, b) => b.updatedMs - a.updatedMs)
+          .map(({ id, agent, title, updatedMs }) => ({ id, agent, title, updatedMs }))
+      case 'chat':
+        return keptChats.get(args.id as string) ?? null
+      case 'save_chat': {
+        const c = args.chat as ChatRecord
+        keptChats.set(c.id, { ...c, updatedMs: nextId++ })
+        return null
+      }
+      case 'delete_chat':
+        keptChats.delete(args.id as string)
+        return null
       case 'links':
         return links
       case 'save_link': {
