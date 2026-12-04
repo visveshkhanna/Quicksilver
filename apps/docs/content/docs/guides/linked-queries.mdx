@@ -54,6 +54,7 @@ A link remembers that a column on one database holds the same values as a column
 - After a linked query runs, each equality it used between columns of two different sources (`a.user_id = u.id`) that is not a link yet is offered under the sources: **Remember**, or **×** to let it go.
 - In any linked query with both sources, completion offers the link as a whole condition after `JOIN … ON`.
 - The sources bar counts the links between the tab's sources; the count lists them, and **Forget** removes one.
+- Select a row of a linked table in any tab, and the Inspector shows **Linked rows**: where its linked columns lead in the other databases. Click one to open those rows in a new tab.
 - Agents see a table's links in `describe_table`, so they know how to join it across databases.
 
 Links stay on your computer, and are forgotten with either connection.

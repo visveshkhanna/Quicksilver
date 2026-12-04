@@ -6,6 +6,7 @@ import { loadNode, type NodeRef, nodeKey, profileById, showSide, togglePanel, us
 import { ChatPanel } from '../chat/ChatPanel'
 import { HistoryPanel } from '../history/HistoryPanel'
 import { NotesSection } from '../notes/Notes'
+import { LinkedRows } from './LinkedRows'
 
 /** The right panel: the inspector or the history, picked by the tabs at its top. */
 export function SidePanel() {
@@ -116,6 +117,7 @@ function Inspector() {
           })}
         </dl>
       )}
+      {selection?.kind === 'row' && <LinkedRows columns={selection.columns} row={selection.row} />}
       {selection?.kind === 'node' && <NodeDetails node={selection.node} />}
     </div>
   )

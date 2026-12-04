@@ -20,7 +20,12 @@ All notable changes are recorded here. The format follows
 - **Links between databases.** After a linked query joins two sources,
   Quicksilver offers to remember the join; remembered links come back as
   `JOIN … ON` conditions in completion, can be listed and forgotten from
-  the sources bar, and are shown to agents in `describe_table`.
+  the sources bar, and are shown to agents in `describe_table`. A selected
+  row's Inspector shows where its linked columns lead, and opens those rows
+  in a new tab.
+- **Chat history.** Chats are kept after each answer; History in the chat
+  panel reopens one, and the next message carries the agent's own
+  conversation on.
 - **Agents can run linked queries** with the new `run_linked_query` MCP
   tool, on connections they may use, read-only, shown live in Quicksilver.
 - **Chat with your own agent** (`Mod+L`, or Chat in the right panel).

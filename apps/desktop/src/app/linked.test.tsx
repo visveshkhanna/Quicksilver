@@ -19,10 +19,12 @@ import {
   newTab,
   resetApp,
   runActive,
+  select,
   setTabText,
+  showSide,
   useApp,
 } from '../state/app'
-import { resetLinks, useLinks } from '../state/links'
+import { loadLinks, resetLinks, useLinks } from '../state/links'
 import { databaseEntry, fakeBackend, profile } from '../test/backend'
 import { App } from './App'
 
@@ -217,5 +219,42 @@ describe('a linked query tab', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Links' })
     await user.click(within(dialog).getByRole('button', { name: 'Forget' }))
     await waitFor(() => expect(useLinks.getState().links).toHaveLength(0))
+  })
+
+  it('follows a selected row through a link to the rows it points at', async () => {
+    const { backend } = await start()
+    await act(async () => {
+      // A link from prod-pg's people.id to the notes file's flags.person_id.
+      await import('../ipc/store').then((store) =>
+        store.saveLink(
+          { profileId: 'pg', database: 'quicksilver_dev', schema: 'public', table: 'people', column: 'id' },
+          { profileId: 'notes', database: null, schema: 'main', table: 'flags', column: 'person_id' },
+        ),
+      )
+      await loadLinks()
+    })
+    act(() => {
+      const tab = newTab({ profileId: 'pg', database: 'quicksilver_dev' })
+      setTabText(tab.id, 'select * from people', 5)
+      showSide('inspector')
+    })
+    await act(() => runActive('all'))
+    await waitFor(() => expect(activeTab()?.run?.results[0]?.edit?.table).toBe('people'))
+    const run = activeTab()?.run
+    act(() => select({ kind: 'row', columns: run?.results[0]?.columns ?? [], row: ['2', 'b'] }))
+    const linked = await screen.findByRole('region', { name: 'Linked rows' })
+    expect(within(linked).getByText('where person_id = 2')).toBeTruthy()
+    const before = useApp.getState().tabs.length
+    await act(async () => {
+      within(linked).getByRole('button').click()
+    })
+    await waitFor(() => expect(useApp.getState().tabs.length).toBe(before + 1))
+    expect(backend.called('filter_query').at(-1)?.args).toMatchObject({
+      engine: 'sqlite',
+      schema: 'main',
+      table: 'flags',
+      filter: `"person_id" = '2'`,
+    })
+    expect(activeTab()?.profileId).toBe('notes')
   })
 })
