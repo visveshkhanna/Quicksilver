@@ -15,7 +15,7 @@ use crate::files::move_aside;
 use crate::{Notice, Recovered};
 
 /// The schema version this build writes (`PRAGMA user_version`).
-pub const STATE_VERSION: i64 = 6;
+pub const STATE_VERSION: i64 = 7;
 
 /// How many history entries are kept; older ones are dropped.
 pub const HISTORY_LIMIT: i64 = 10_000;
@@ -123,6 +123,18 @@ CREATE TABLE links (
     to_table       TEXT NOT NULL,
     to_column      TEXT NOT NULL,
     created_ms     INTEGER NOT NULL
+);
+";
+
+/// Chats with agents, kept so they can be read and carried on later.
+const SCHEMA_V7: &str = "
+CREATE TABLE chats (
+    id          TEXT PRIMARY KEY,
+    agent       TEXT NOT NULL,
+    session     TEXT,
+    title       TEXT NOT NULL,
+    messages    TEXT NOT NULL,
+    updated_ms  INTEGER NOT NULL
 );
 ";
 
@@ -334,6 +346,51 @@ pub struct Link {
     /// When it was saved, in Unix milliseconds.
     #[ts(type = "number")]
     pub created_ms: i64,
+}
+
+/// How many chats are kept; older ones are forgotten.
+pub const CHAT_LIMIT: i64 = 100;
+
+/// The most one chat's messages may take, as JSON.
+pub const CHAT_BYTES: usize = 4 * 1024 * 1024;
+
+/// A chat kept for later: who it was with, how to carry it on, and what was
+/// said (the UI's own shape, kept as it gives it).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatRecord {
+    /// Its id, chosen by the UI.
+    pub id: String,
+    /// The agent (`claudeCode`).
+    pub agent: String,
+    /// The agent's own id for the conversation, to carry it on.
+    pub session: Option<String>,
+    /// What it is about: the first message, shortened.
+    pub title: String,
+    /// The messages, as the UI keeps them.
+    #[ts(type = "unknown")]
+    pub messages: serde_json::Value,
+    /// When it last changed, in Unix milliseconds. Set by the store.
+    #[ts(type = "number")]
+    #[serde(default)]
+    pub updated_ms: i64,
+}
+
+/// A kept chat, for the list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatSummary {
+    /// Its id.
+    pub id: String,
+    /// The agent.
+    pub agent: String,
+    /// What it is about.
+    pub title: String,
+    /// When it last changed, in Unix milliseconds.
+    #[ts(type = "number")]
+    pub updated_ms: i64,
 }
 
 /// The most text one note may hold.
@@ -582,6 +639,13 @@ impl State {
             self.conn
                 .execute_batch(&format!(
                     "BEGIN; {SCHEMA_V6} PRAGMA user_version = 6; COMMIT;"
+                ))
+                .map_err(Failure::from_sql)?;
+        }
+        if version < 7 {
+            self.conn
+                .execute_batch(&format!(
+                    "BEGIN; {SCHEMA_V7} PRAGMA user_version = 7; COMMIT;"
                 ))
                 .map_err(Failure::from_sql)?;
         }
@@ -997,6 +1061,96 @@ impl State {
     pub fn delete_link(&self, id: i64) -> Result<()> {
         self.conn
             .execute("DELETE FROM links WHERE id = ?1", [id])
+            .map_err(sql_error)?;
+        Ok(())
+    }
+
+    // Chats ---------------------------------------------------------------
+
+    /// The chats kept, newest first, without their messages.
+    pub fn chats(&self) -> Result<Vec<ChatSummary>> {
+        let mut statement = self
+            .conn
+            .prepare_cached(
+                "SELECT id, agent, title, updated_ms FROM chats ORDER BY updated_ms DESC, id",
+            )
+            .map_err(sql_error)?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok(ChatSummary {
+                    id: row.get(0)?,
+                    agent: row.get(1)?,
+                    title: row.get(2)?,
+                    updated_ms: row.get(3)?,
+                })
+            })
+            .map_err(sql_error)?;
+        rows.collect::<rusqlite::Result<_>>().map_err(sql_error)
+    }
+
+    /// One chat, messages and all.
+    pub fn chat(&self, id: &str) -> Result<Option<ChatRecord>> {
+        self.conn
+            .query_row(
+                "SELECT id, agent, session, title, messages, updated_ms FROM chats WHERE id = ?1",
+                [id],
+                |row| {
+                    let messages: String = row.get(4)?;
+                    Ok(ChatRecord {
+                        id: row.get(0)?,
+                        agent: row.get(1)?,
+                        session: row.get(2)?,
+                        title: row.get(3)?,
+                        // A transcript this build cannot read opens empty.
+                        messages: serde_json::from_str(&messages)
+                            .unwrap_or(serde_json::Value::Null),
+                        updated_ms: row.get(5)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(sql_error)
+    }
+
+    /// Saves a chat, and keeps only the newest [`CHAT_LIMIT`].
+    pub fn save_chat(&self, chat: &ChatRecord, now_ms: i64) -> Result<()> {
+        let messages = chat.messages.to_string();
+        if messages.len() > CHAT_BYTES {
+            return Err(Error::config(
+                "this chat is too long to keep; start a new one",
+            ));
+        }
+        self.conn
+            .execute(
+                "INSERT INTO chats (id, agent, session, title, messages, updated_ms)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT (id) DO UPDATE SET
+                     agent = excluded.agent, session = excluded.session, title = excluded.title,
+                     messages = excluded.messages, updated_ms = excluded.updated_ms",
+                params![
+                    chat.id,
+                    chat.agent,
+                    chat.session,
+                    chat.title,
+                    messages,
+                    now_ms
+                ],
+            )
+            .map_err(sql_error)?;
+        self.conn
+            .execute(
+                "DELETE FROM chats WHERE id NOT IN
+                     (SELECT id FROM chats ORDER BY updated_ms DESC, id LIMIT ?1)",
+                [CHAT_LIMIT],
+            )
+            .map_err(sql_error)?;
+        Ok(())
+    }
+
+    /// Forgets a chat.
+    pub fn delete_chat(&self, id: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM chats WHERE id = ?1", [id])
             .map_err(sql_error)?;
         Ok(())
     }
@@ -1681,6 +1835,46 @@ mod tests {
         let left = state.links()?[0].id;
         state.delete_link(left)?;
         assert!(state.links()?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn chats_are_kept_newest_first_and_only_the_newest_hundred() -> Result<()> {
+        let state = State::in_memory()?;
+        let chat = |id: &str| ChatRecord {
+            id: id.into(),
+            agent: "claudeCode".into(),
+            session: Some(format!("s-{id}")),
+            title: format!("about {id}"),
+            messages: serde_json::json!([{ "role": "user", "text": id }]),
+            updated_ms: 0,
+        };
+        state.save_chat(&chat("a"), 1)?;
+        state.save_chat(&chat("b"), 2)?;
+        let list = state.chats()?;
+        assert_eq!(
+            list.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(),
+            ["b", "a"]
+        );
+        let a = state.chat("a")?.expect("a");
+        assert_eq!(a.session.as_deref(), Some("s-a"));
+        assert_eq!(a.messages[0]["text"], "a");
+        // Saving again updates it in place.
+        state.save_chat(
+            &ChatRecord {
+                title: "renamed".into(),
+                ..chat("a")
+            },
+            3,
+        )?;
+        assert_eq!(state.chats()?[0].title, "renamed");
+        for n in 0..CHAT_LIMIT {
+            state.save_chat(&chat(&format!("c{n}")), 10 + n)?;
+        }
+        assert_eq!(state.chats()?.len() as i64, CHAT_LIMIT);
+        assert!(state.chat("a")?.is_none(), "the oldest are forgotten");
+        state.delete_chat(&format!("c{}", CHAT_LIMIT - 1))?;
+        assert_eq!(state.chats()?.len() as i64, CHAT_LIMIT - 1);
         Ok(())
     }
 

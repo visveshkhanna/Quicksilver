@@ -7,8 +7,9 @@ use std::sync::Arc;
 use qs_core::{ConnectionConfig, Error};
 use qs_service::{Service, SessionId, SessionInfo, saved};
 use qs_store::{
-    Buffer, CatalogEntry, HistoryEntry, HistoryQuery, Link, LinkEnd, Note, NoteFields, Notice,
-    PasswordChange, Profile, ProfileFields, QueryFields, SavedQuery, Store, now_ms,
+    Buffer, CatalogEntry, ChatRecord, ChatSummary, HistoryEntry, HistoryQuery, Link, LinkEnd, Note,
+    NoteFields, Notice, PasswordChange, Profile, ProfileFields, QueryFields, SavedQuery, Store,
+    now_ms,
 };
 use tauri::State;
 
@@ -181,6 +182,30 @@ pub async fn query_ran(store: State<'_, Arc<Store>>, id: String) -> Result<()> {
 #[tauri::command]
 pub async fn delete_query(store: State<'_, Arc<Store>>, id: String) -> Result<()> {
     store.state().delete_query(&id)
+}
+
+/// The chats kept, newest first.
+#[tauri::command]
+pub async fn chats(store: State<'_, Arc<Store>>) -> Result<Vec<ChatSummary>> {
+    store.state().chats()
+}
+
+/// One kept chat, with its messages.
+#[tauri::command]
+pub async fn chat(store: State<'_, Arc<Store>>, id: String) -> Result<Option<ChatRecord>> {
+    store.state().chat(&id)
+}
+
+/// Keeps a chat, or its newer state.
+#[tauri::command]
+pub async fn save_chat(store: State<'_, Arc<Store>>, chat: ChatRecord) -> Result<()> {
+    store.state().save_chat(&chat, now_ms())
+}
+
+/// Forgets a kept chat.
+#[tauri::command]
+pub async fn delete_chat(store: State<'_, Arc<Store>>, id: String) -> Result<()> {
+    store.state().delete_chat(&id)
 }
 
 /// Every link between columns of different connections or databases.
