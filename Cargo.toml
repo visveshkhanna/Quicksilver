@@ -1,7 +1,7 @@
 # The version here is the one version for the whole project. `scripts/version.mjs`
 # keeps the package.json files in step with it, and CI fails when they drift.
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "Apache-2.0"
 rust-version = "1.88"
